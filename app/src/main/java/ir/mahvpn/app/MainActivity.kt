@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,9 +40,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -193,6 +196,12 @@ private fun HomeScreen(
     ) {
         // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.drawable.logo),
+                contentDescription = "MahVPN",
+                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp))
+            )
+            Spacer(Modifier.padding(horizontal = 6.dp))
             Column {
                 Text("ماه‌وی‌پی‌ان", color = Mist, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("اتصال امن و آزاد اینترنت", color = Faint, fontSize = 12.sp)
@@ -326,10 +335,26 @@ private fun HeroCard(
         while (connected) { now = System.currentTimeMillis(); delay(1000) }
     }
 
-    Surface(shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier.fillMaxWidth()
+            .border(
+                1.dp,
+                Brush.horizontalGradient(listOf(Mint.copy(alpha = 0.65f), TealDeep.copy(alpha = 0.25f))),
+                RoundedCornerShape(28.dp)
+            )
+    ) {
         Box(
             Modifier.background(Brush.verticalGradient(listOf(Teal, TealDeep)))
         ) {
+            // logo watermark
+            Image(
+                painter = painterResource(R.drawable.logo),
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .offset(x = 46.dp).size(200.dp),
+                alpha = 0.14f
+            )
             // soft decorative glow circles
             Box(
                 Modifier.offset(x = (-40).dp, y = (-50).dp).size(170.dp)
@@ -456,7 +481,12 @@ private fun ServerCard(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(flag, fontSize = 26.sp)
+            Box(
+                Modifier.background(SurfaceSoft, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 9.dp, vertical = 7.dp)
+            ) {
+                Text(flag, fontSize = 23.sp)
+            }
             Spacer(Modifier.padding(horizontal = 6.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium,
@@ -496,13 +526,13 @@ private fun PingBadge(ping: Long?) {
 private fun StatsGrid(stats: TunnelStats) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("پینگ", if (stats.pingMs >= 0) "${stats.pingMs} ms" else "—", Modifier.weight(1f))
-            StatCard("دانلود", formatSpeed(stats.downloadSpeedBps), Modifier.weight(1f))
+            StatCard("◉  پینگ", if (stats.pingMs >= 0) "${stats.pingMs} ms" else "—", Modifier.weight(1f))
+            StatCard("↓  دانلود", formatSpeed(stats.downloadSpeedBps), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("آپلود", formatSpeed(stats.uploadSpeedBps), Modifier.weight(1f))
+            StatCard("↑  آپلود", formatSpeed(stats.uploadSpeedBps), Modifier.weight(1f))
             StatCard(
-                "ترافیک مصرفی ↓↑",
+                "⇅  ترافیک مصرفی",
                 "${formatBytes(stats.downloadTotalBytes)} · ${formatBytes(stats.uploadTotalBytes)}",
                 Modifier.weight(1f)
             )

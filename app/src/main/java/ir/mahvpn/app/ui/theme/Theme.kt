@@ -47,6 +47,7 @@ val TealDeep = Color(0xFF0E9488)    // hero gradient end
 val OnTeal = Color(0xFF04211C)      // text on teal
 val Mist = Color(0xFFEDF3F1)        // primary text
 val Faint = Color(0xFF8A968F)       // secondary text
+val Line = Color(0xFF262E36)        // hairline borders
 val Danger = Color(0xFFFF6B6B)
 
 // Backwards-compatible alias: older code referred to the accent as Mint.

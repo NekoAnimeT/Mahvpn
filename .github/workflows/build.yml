@@ -18,6 +18,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Fetch Vazirmatn fonts (not stored in the repo)
+        run: |
+          mkdir -p app/src/main/res/font
+          base=https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf
+          curl -sL -o app/src/main/res/font/vazirmatn_regular.ttf $base/Vazirmatn-Regular.ttf
+          curl -sL -o app/src/main/res/font/vazirmatn_medium.ttf $base/Vazirmatn-Medium.ttf
+          curl -sL -o app/src/main/res/font/vazirmatn_bold.ttf $base/Vazirmatn-Bold.ttf
+          ls -la app/src/main/res/font/
+
       - name: Fetch libXray.aar (AndroidLibXrayLite v26.12.2)
         run: |
           mkdir -p app/libs

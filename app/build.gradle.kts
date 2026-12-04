@@ -12,8 +12,8 @@ android {
         applicationId = "ir.mahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.6.0"
+        versionCode = 4
+        versionName = "0.7.0"
     }
 
     // Release signing comes from CI secrets (env vars). Local builds without
@@ -72,6 +72,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 

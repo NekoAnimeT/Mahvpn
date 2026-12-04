@@ -37,17 +37,18 @@ val VazirTypography = Typography(
     labelSmall = defaultTypography.labelSmall.copy(fontFamily = Vazir)
 )
 
-// Rich dark theme with a teal hero accent (Surfshark-inspired, refined):
-// deep blue-charcoal background, one turquoise-teal brand color.
-val Ink = Color(0xFF0B0E11)         // background
-val SurfaceCard = Color(0xFF161B20) // cards
-val SurfaceSoft = Color(0xFF1E242B) // raised elements
-val Teal = Color(0xFF14B8A6)        // brand accent / hero card
-val TealDeep = Color(0xFF0E9488)    // hero gradient end
-val OnTeal = Color(0xFF04211C)      // text on teal
-val Mist = Color(0xFFEDF3F1)        // primary text
-val Faint = Color(0xFF8A968F)       // secondary text
-val Line = Color(0xFF262E36)        // hairline borders
+// Calm, deep, premium dark theme (v0.7 redesign): near-black charcoal with
+// depth, soft glass surfaces, and one muted slate-blue accent. No neon.
+// (Names kept from earlier versions: "Teal" is now the slate accent.)
+val Ink = Color(0xFF0A0B0D)         // background
+val SurfaceCard = Color(0xFF121519) // glass cards
+val SurfaceSoft = Color(0xFF1A1F26) // raised elements
+val Teal = Color(0xFF93A9C7)        // muted slate-blue accent
+val TealDeep = Color(0xFF5E7597)    // deeper slate (gradients)
+val OnTeal = Color(0xFF0B0F16)      // text on accent
+val Mist = Color(0xFFEDF1F6)        // primary text
+val Faint = Color(0xFF8B95A5)       // secondary text
+val Line = Color(0xFF232930)        // hairline borders
 val Danger = Color(0xFFFF6B6B)
 
 // Backwards-compatible alias: older code referred to the accent as Mint.

@@ -8,9 +8,14 @@ import org.json.JSONObject
  *
  * Whatever the source (pasted JSON or a share link), [prepare] guarantees the
  * pieces the app relies on:
+ *  - a **TUN inbound**: AndroidLibXrayLite passes the VpnService TUN fd to the
+ *    core (env `xray.tun.fd`), and only a `tun` protocol inbound reads packets
+ *    from it. Without it the core starts but no traffic ever flows.
  *  - stats + policy enabled, so the core reports traffic counters
  *  - the first outbound tagged "proxy", so stats queries have a stable target
- *  - a local SOCKS inbound (used by the TUN plumbing / debugging)
+ *  - `direct` (freedom) and `block` (blackhole) fallback outbounds
+ *  - a built-in DNS section so the core can resolve server hostnames
+ *  - a local SOCKS inbound (debugging / future per-app proxying)
  */
 object XrayConfig {
 
@@ -20,14 +25,9 @@ object XrayConfig {
         val root = JSONObject()
         root.put("log", JSONObject().put("loglevel", "warning"))
         root.put(
-            "inbounds", JSONArray().put(
-                JSONObject()
-                    .put("tag", "socks-in")
-                    .put("listen", "127.0.0.1")
-                    .put("port", 10808)
-                    .put("protocol", "socks")
-                    .put("settings", JSONObject().put("udp", true))
-            )
+            "inbounds", JSONArray()
+                .put(tunInbound())
+                .put(socksInbound())
         )
         root.put("outbounds", JSONArray().put(outbound))
         return prepare(root)
@@ -40,13 +40,65 @@ object XrayConfig {
         system.put("statsOutboundUplink", true)
         system.put("statsOutboundDownlink", true)
 
+        // Inbounds: make sure the TUN inbound exists (raw imported configs
+        // usually only carry socks/http inbounds for tun2socks setups).
+        val inbounds = raw.optJSONArray("inbounds") ?: JSONArray().also { raw.put("inbounds", it) }
+        var hasTun = false
+        for (i in 0 until inbounds.length()) {
+            if (inbounds.getJSONObject(i).optString("protocol") == "tun") { hasTun = true; break }
+        }
+        if (!hasTun) inbounds.put(tunInbound())
+
+        // Outbounds: tag the first one "proxy"; add direct/block fallbacks.
         val outbounds = raw.optJSONArray("outbounds")
         if (outbounds != null && outbounds.length() > 0) {
             val first = outbounds.getJSONObject(0)
             if (!first.has("tag")) first.put("tag", MAIN_TAG)
+            val tags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).optString("tag") }
+            if ("direct" !in tags) {
+                outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+            }
+            if ("block" !in tags) {
+                outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+            }
+        }
+
+        if (!raw.has("dns")) {
+            raw.put(
+                "dns", JSONObject()
+                    .put("servers", JSONArray().put("1.1.1.1").put("8.8.8.8"))
+                    .put("queryStrategy", "UseIPv4")
+            )
         }
         return raw
     }
 
     fun prepare(rawJson: String): String = prepare(JSONObject(rawJson)).toString()
+
+    private fun tunInbound(): JSONObject = JSONObject()
+        .put("tag", "tun")
+        .put("protocol", "tun")
+        .put(
+            "settings", JSONObject()
+                .put("name", "mahvpn0")
+                .put("mtu", 1500)
+        )
+        .put(
+            "sniffing", JSONObject()
+                .put("enabled", true)
+                .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
+                .put("routeOnly", true)
+        )
+
+    private fun socksInbound(): JSONObject = JSONObject()
+        .put("tag", "socks-in")
+        .put("listen", "127.0.0.1")
+        .put("port", 10808)
+        .put("protocol", "socks")
+        .put("settings", JSONObject().put("udp", true))
+        .put(
+            "sniffing", JSONObject()
+                .put("enabled", true)
+                .put("destOverride", JSONArray().put("http").put("tls"))
+        )
 }

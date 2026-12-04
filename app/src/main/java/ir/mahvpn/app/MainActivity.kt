@@ -282,7 +282,8 @@ private fun HomeScreen(
                     }
                 ) {
                     Text("ذخیره و به‌روزرسانی", color = Mist, fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 10.dp))
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
                 }
 
                 Spacer(Modifier.height(4.dp))
@@ -310,8 +311,20 @@ private fun HomeScreen(
                     }
                 ) {
                     Text("افزودن", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        modifier = Modifier.padding(vertical = 10.dp))
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
                 }
+            }
+        }
+
+        // Trust / privacy note
+        Surface(color = SurfaceCard, shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("🔒 حریم خصوصی و امنیت", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "ماه‌وی‌پی‌ان متن‌بازه و هیچ لاگ یا داده‌ای از فعالیتت جمع نمی‌کنه؛ ترافیکت مستقیم با هسته‌ی Xray رمزنگاری می‌شه. کد منبع و بیلدهای امضاشده: github.com/NekoAnimeT/Mahvpn",
+                    color = Faint, fontSize = 12.sp
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -336,100 +349,92 @@ private fun HeroCard(
     }
 
     Surface(
+        color = SurfaceCard,
         shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth()
-            .border(
-                1.dp,
-                Brush.horizontalGradient(listOf(Mint.copy(alpha = 0.65f), TealDeep.copy(alpha = 0.25f))),
-                RoundedCornerShape(28.dp)
-            )
+            .border(1.dp, Line, RoundedCornerShape(28.dp))
     ) {
-        Box(
-            Modifier.background(Brush.verticalGradient(listOf(Teal, TealDeep)))
+        Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            // logo watermark
-            Image(
-                painter = painterResource(R.drawable.logo),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.CenterEnd)
-                    .offset(x = 46.dp).size(200.dp),
-                alpha = 0.14f
-            )
-            // soft decorative glow circles
-            Box(
-                Modifier.offset(x = (-40).dp, y = (-50).dp).size(170.dp)
-                    .background(OnTeal.copy(alpha = 0.06f), CircleShape)
-            )
-            Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 50.dp, y = 30.dp).size(120.dp)
-                    .background(OnTeal.copy(alpha = 0.05f), CircleShape)
-            )
-            Column(
-                Modifier.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(13.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.border(1.dp, OnTeal.copy(alpha = 0.35f), RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Text("VPN", color = OnTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier.background(
-                            if (connected) Ink.copy(alpha = 0.85f) else OnTeal.copy(alpha = 0.15f),
-                            RoundedCornerShape(50)
-                        ).padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            when { connected -> "● امن" ; paused -> "● متوقف" ; else -> "● ناامن" },
-                            color = if (connected) Mint else OnTeal, fontSize = 11.sp
-                        )
-                    }
-                }
-
-                Text(
-                    when { connected -> "متصل شدی" ; paused -> "متوقف شده" ; else -> "قطع است" },
-                    color = OnTeal, fontSize = 32.sp, fontWeight = FontWeight.Bold
+            // status line
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(9.dp).background(
+                        when {
+                            connected -> Mint
+                            paused -> Color(0xFFF5C542)
+                            else -> Faint
+                        },
+                        CircleShape
+                    )
                 )
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text(
+                    when {
+                        connected -> "متصل شدی"
+                        paused -> "متوقف شده"
+                        else -> "قطع است"
+                    },
+                    color = Mist, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
 
-                if (connected) {
-                    val loc = listOfNotNull(stats.exitCountry, stats.exitCity)
-                        .filter { it.isNotBlank() }.joinToString(" · ")
-                    val flag = stats.exitCountryCode?.let { GeoLocator.flagEmoji(it) } ?: "🌐"
-                    Text(
-                        if (loc.isNotBlank()) "$flag $loc" else configName,
-                        color = OnTeal, fontSize = 16.sp, fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        "آی‌پی: ${stats.publicIp ?: "…"}   ·   مدت اتصال: ${formatDuration(now - connectedSince)}",
-                        color = OnTeal.copy(alpha = 0.85f), fontSize = 13.sp
-                    )
-                } else {
-                    Text(
-                        if (paused) "اتصال موقتاً متوقف شده؛ هر وقت خواستی ادامه بده"
-                        else "اتصالت محافظت‌شده نیست",
-                        color = OnTeal.copy(alpha = 0.85f), fontSize = 14.sp
-                    )
-                    if (configName.isNotBlank()) {
-                        Text(
-                            "${extractFlag(configName) ?: "🌐"} ${cleanName(configName)}",
-                            color = OnTeal, fontSize = 14.sp, fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
+            if (connected) {
+                Text(
+                    formatDuration(now - connectedSince),
+                    color = Mist, fontSize = 42.sp, fontWeight = FontWeight.Bold
+                )
+                val loc = listOfNotNull(stats.exitCountry, stats.exitCity)
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                val flag = stats.exitCountryCode?.let { GeoLocator.flagEmoji(it) } ?: "🌐"
+                Text(
+                    if (loc.isNotBlank()) "$flag $loc" else cleanName(configName),
+                    color = Mist, fontSize = 15.sp, fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "آی‌پی: ${stats.publicIp ?: "…"}",
+                    color = Faint, fontSize = 12.sp
+                )
+            }
 
+            PowerButton(active = connected) {
                 when {
-                    connected -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HeroButton("قطع کن", filled = false, Modifier.weight(1f)) { onDisconnect() }
-                        HeroButton("توقف", filled = true, Modifier.weight(1f)) { onPause() }
-                    }
-                    paused -> HeroButton("ادامه بده", filled = true, Modifier.fillMaxWidth()) { onConnect() }
-                    else -> HeroButton(
-                        if (canConnect) "اتصال" else "اول یه سرور انتخاب کن",
-                        filled = true, Modifier.fillMaxWidth()
-                    ) { if (canConnect) onConnect() }
+                    connected -> onDisconnect()
+                    paused -> onConnect()
+                    canConnect -> onConnect()
+                }
+            }
+
+            Text(
+                when {
+                    connected -> "برای قطع اتصال، دکمه رو بزن"
+                    paused -> "برای ادامه‌ی اتصال، دکمه رو بزن"
+                    canConnect -> "برای اتصال، دکمه رو بزن"
+                    else -> "اول یه سرور از لیست پایین انتخاب کن"
+                },
+                color = Faint, fontSize = 12.sp
+            )
+
+            if (!connected && configName.isNotBlank()) {
+                Text(
+                    "${extractFlag(configName) ?: "🌐"} ${cleanName(configName)}",
+                    color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                )
+            }
+
+            if (connected) {
+                Surface(
+                    color = SurfaceSoft, shape = RoundedCornerShape(50),
+                    modifier = Modifier.clickable { onPause() }
+                ) {
+                    Text(
+                        "⏸  توقف موقت",
+                        color = Mist, fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                    )
                 }
             }
         }
@@ -437,21 +442,28 @@ private fun HeroCard(
 }
 
 @Composable
-private fun HeroButton(text: String, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        color = if (filled) Ink else Teal,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier
-            .then(if (filled) Modifier else Modifier.border(1.dp, OnTeal.copy(alpha = 0.5f), RoundedCornerShape(12.dp)))
-            .clickable { onClick() }
-    ) {
-        Text(
-            text,
-            color = if (filled) Mist else OnTeal,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            modifier = Modifier.padding(vertical = 13.dp)
+private fun PowerButton(active: Boolean, onClick: () -> Unit) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(178.dp)) {
+        Box(
+            Modifier.size(178.dp)
+                .border(1.dp, Teal.copy(alpha = 0.16f), CircleShape)
         )
+        Box(
+            Modifier.size(148.dp)
+                .border(
+                    1.5.dp,
+                    Teal.copy(alpha = if (active) 0.6f else 0.32f),
+                    CircleShape
+                )
+        )
+        Box(
+            Modifier.size(112.dp).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFF2DD4BF), TealDeep)))
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("⏻", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

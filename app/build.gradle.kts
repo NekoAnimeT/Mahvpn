@@ -12,8 +12,22 @@ android {
         applicationId = "ir.mahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.5.0"
+        versionCode = 3
+        versionName = "0.6.0"
+    }
+
+    // Release signing comes from CI secrets (env vars). Local builds without
+    // the env vars simply stay unsigned/debug-signed as before.
+    val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
+    if (releaseStorePassword != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file("release.keystore")
+                storePassword = releaseStorePassword
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     // One APK per CPU architecture, so each download stays small:
@@ -34,6 +48,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (releaseStorePassword != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

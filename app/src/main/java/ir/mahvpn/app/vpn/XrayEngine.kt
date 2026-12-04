@@ -2,6 +2,7 @@ package ir.mahvpn.app.vpn
 
 import android.content.Context
 import android.provider.Settings
+import android.util.Base64
 import go.Seq
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
@@ -81,11 +82,22 @@ class LibXrayEngine(private val context: Context) : XrayEngine {
     private fun initEnvOnce() {
         if (envInitialized) return
         Seq.setContext(context.applicationContext)
-        val deviceId = runCatching {
-            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-        }.getOrNull().orEmpty()
-        Libv2ray.initCoreEnv(context.filesDir.absolutePath, deviceId)
+        Libv2ray.initCoreEnv(context.filesDir.absolutePath, xudpBaseKey())
         envInitialized = true
+    }
+
+    /**
+     * The Xray core requires its XUDP base key to be exactly 32 bytes.
+     * Same recipe v2rayNG uses: the ANDROID_ID bytes zero-padded to 32,
+     * base64url-encoded without padding. Passing the raw ANDROID_ID makes
+     * core init fail with "xray.xudp.basekey: invalid value".
+     */
+    private fun xudpBaseKey(): String {
+        val rawId = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull().orEmpty().ifBlank { "mahvpn-device" }
+        val padded = rawId.toByteArray(Charsets.UTF_8).copyOf(32)
+        return Base64.encodeToString(padded, Base64.NO_PADDING or Base64.URL_SAFE)
     }
 
     companion object {

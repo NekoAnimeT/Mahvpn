@@ -62,3 +62,18 @@ MahVPN's own code is MIT — see [LICENSE](LICENSE). The Xray AAR is
 distributed under its own license (see the AndroidLibXrayLite project);
 check its terms before distributing combined binaries. "Xray" is a
 project of the XTLS community; this app is not affiliated with it.
+
+## Security & privacy
+
+- **No logs, no analytics, no accounts.** MahVPN collects nothing; the only
+  network calls the app itself makes are to your subscription URL and to a
+  geo-IP lookup for the server/exit location labels.
+- **Open source end to end** — the client is MIT-licensed and the tunnel core
+  is Xray (via AndroidLibXrayLite). Every release APK is built in public by
+  the GitHub Actions workflow in this repo from the tagged source.
+- **Signed releases** — release APKs are signed with the project's release
+  key (kept outside this repo); every update carries the same signature, so
+  Android can verify that an update really comes from this project.
+- The app asks only for the permissions a VPN client needs: network access,
+  the Android VPN service, and (on Android 13+) notifications for the
+  foreground-service status.

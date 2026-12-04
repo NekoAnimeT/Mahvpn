@@ -57,6 +57,7 @@ import ir.mahvpn.app.model.ConfigStore
 import ir.mahvpn.app.model.SavedConfig
 import ir.mahvpn.app.ui.theme.Faint
 import ir.mahvpn.app.ui.theme.Ink
+import ir.mahvpn.app.ui.theme.Line
 import ir.mahvpn.app.ui.theme.MahVpnTheme
 import ir.mahvpn.app.ui.theme.Mint
 import ir.mahvpn.app.ui.theme.Mist

@@ -55,7 +55,7 @@ object ShareLinkParser {
                         JSONObject()
                             .put("id", uuid)
                             .put("encryption", params["encryption"] ?: "none")
-                            .apply { params["flow"]?.let { put("flow", it) }
+                            .apply { params["flow"]?.let { put("flow", it) } }
                     ))
             )))
             .put("streamSettings", buildStreamSettings(params, host))

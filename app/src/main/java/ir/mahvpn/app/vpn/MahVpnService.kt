@@ -168,7 +168,7 @@ class MahVpnService : VpnService() {
         return builder
             .setContentTitle("MahVPN")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.sym_lock_lock)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setOngoing(true)
             .build()
     }

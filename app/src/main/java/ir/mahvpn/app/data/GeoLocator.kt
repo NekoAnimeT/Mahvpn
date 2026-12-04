@@ -9,7 +9,7 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 data class GeoInfo(val country: String, val city: String, val countryCode: String) {
-    val flag: String get() = flagEmoji(countryCode)
+    val flag: String get() = GeoLocator.flagEmoji(countryCode)
 }
 
 /**

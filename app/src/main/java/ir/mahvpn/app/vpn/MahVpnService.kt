@@ -50,14 +50,23 @@ class MahVpnService : VpnService() {
     private fun connect(name: String, configJson: String) {
         scope.launch {
             try {
-                val pfd = Builder()
+                val builder = Builder()
                     .setSession(name)
                     .setMtu(1500)
                     .addAddress(VPN_ADDRESS, 32)
                     .addRoute("0.0.0.0", 0)
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("8.8.8.8")
-                    .establish() ?: error("Could not establish the TUN interface")
+                // CRITICAL: exclude our own app from the tunnel. The Xray
+                // core's outbound sockets live in this process; if they enter
+                // our own TUN they loop forever (core -> TUN -> core), which
+                // shows up as phantom max-speed traffic and a dead tunnel.
+                // With the app disallowed, core traffic goes direct while all
+                // other apps use the tunnel. In-app features that must measure
+                // the tunnel (speed test, exit IP) use the local SOCKS inbound.
+                runCatching { builder.addDisallowedApplication(packageName) }
+                val pfd = builder.establish()
+                    ?: error("Could not establish the TUN interface")
                 tun = pfd
                 withContext(Dispatchers.IO) { engine.start(configJson, pfd.fd) }
                 _connected.value = true
@@ -110,9 +119,18 @@ class MahVpnService : VpnService() {
         _stats.value = TunnelStats()
     }
 
-    /** Best-effort public IP lookup through the tunnel, for the hero card. */
+    /**
+     * Best-effort public IP lookup through the tunnel, for the hero card.
+     * Our own app is excluded from the TUN (see connect()), so this goes
+     * through the core's local SOCKS inbound to measure the real exit IP.
+     */
     private fun fetchPublicIp(): String? = runCatching {
-        val conn = java.net.URL("https://api.ipify.org").openConnection() as java.net.HttpURLConnection
+        val proxy = java.net.Proxy(
+            java.net.Proxy.Type.SOCKS,
+            java.net.InetSocketAddress("127.0.0.1", 10808)
+        )
+        val conn = java.net.URL("https://api.ipify.org").openConnection(proxy)
+            as java.net.HttpURLConnection
         conn.connectTimeout = 5000
         conn.readTimeout = 5000
         conn.inputStream.bufferedReader().readText().trim().ifBlank { null }

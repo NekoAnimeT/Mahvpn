@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -524,7 +525,7 @@ private fun PowerDial(connected: Boolean, enabled: Boolean, onClick: () -> Unit)
                 )
                 // thin static ring
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.07f),
+                    color = Line,
                     radius = 112.dp.toPx(),
                     center = Offset(cx, cy),
                     style = Stroke(width = 1.dp.toPx())
@@ -572,8 +573,7 @@ private fun PowerDial(connected: Boolean, enabled: Boolean, onClick: () -> Unit)
                     )
                     .border(
                         1.dp,
-                        if (connected) Teal.copy(alpha = 0.65f)
-                        else Color.White.copy(alpha = 0.12f),
+                        if (connected) Teal.copy(alpha = 0.65f) else Line,
                         CircleShape
                     )
                     .clickable(enabled = enabled) { onClick() },
@@ -734,8 +734,7 @@ private fun ServerCard(
         modifier = Modifier.fillMaxWidth().scale(lift),
         onClick = onClick,
         interactionSource = interaction,
-        borderColor = if (selected) Teal.copy(alpha = 0.55f)
-        else Color.White.copy(alpha = 0.06f)
+        borderColor = if (selected) Teal.copy(alpha = 0.55f) else Line
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -807,12 +806,12 @@ private fun SpeedTab(connected: Boolean, stats: TunnelStats) {
             pingResult = if (connected && stats.pingMs >= 0) {
                 "${stats.pingMs} ms"
             } else {
-                httpsPing()?.let { "$it ms" } ?: "—"
+                httpsPing(viaProxy = connected)?.let { "$it ms" } ?: "—"
             }
             phase = "در حال سنجش سرعت دانلود…"
-            downResult = downloadTest()?.let { formatMbps(it) } ?: "—"
+            downResult = downloadTest(viaProxy = connected)?.let { formatMbps(it) } ?: "—"
             phase = "در حال سنجش سرعت آپلود…"
-            upResult = uploadTest()?.let { formatMbps(it) } ?: "—"
+            upResult = uploadTest(viaProxy = connected)?.let { formatMbps(it) } ?: "—"
             phase = ""
             running = false
         }
@@ -858,7 +857,7 @@ private fun SpeedTab(connected: Boolean, stats: TunnelStats) {
     }
 }
 
-private val OnTealSafe: Color = Color(0xFF0B0F16)
+private val OnTealSafe: Color = Color(0xFFFFFFFF)
 
 @Composable
 private fun SpeedRow(label: String, value: String?) {
@@ -962,7 +961,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "نسخه ۰.۷.۰", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۰.۸.۰", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))
@@ -990,11 +989,16 @@ private fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
-    borderColor: Color = Color.White.copy(alpha = 0.06f),
+    borderColor: Color = Line,
     content: @Composable () -> Unit
 ) {
     var m = modifier
-        .background(SurfaceCard.copy(alpha = 0.78f), RoundedCornerShape(20.dp))
+        .shadow(
+            12.dp, RoundedCornerShape(20.dp),
+            ambientColor = Color.Black.copy(alpha = 0.05f),
+            spotColor = Color.Black.copy(alpha = 0.07f)
+        )
+        .background(SurfaceCard.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
         .border(1.dp, borderColor, RoundedCornerShape(20.dp))
     if (onClick != null) {
         m = if (interactionSource != null) {
@@ -1008,10 +1012,18 @@ private fun GlassCard(
 
 @Composable
 private fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
-    Column(Modifier.background(Ink)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+    // floating soft bar, detached from the screen edges
+    Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth()
+                .shadow(
+                    16.dp, RoundedCornerShape(26.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.06f),
+                    spotColor = Color.Black.copy(alpha = 0.09f)
+                )
+                .background(SurfaceCard, RoundedCornerShape(26.dp))
+                .border(1.dp, Line, RoundedCornerShape(26.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround
         ) {
             NavItem(Icons.Outlined.Home, "خانه", tab == Tab.Home) { onSelect(Tab.Home) }
@@ -1114,11 +1126,19 @@ private suspend fun tcpPing(host: String, port: Int): Long? = withContext(Dispat
     }.getOrNull()?.let { it } ?: -1L
 }
 
-private suspend fun httpsPing(): Long? = withContext(Dispatchers.IO) {
+/** The app itself is excluded from the TUN, so tunnel measurements from
+ *  inside the app must go through the core's local SOCKS inbound. */
+private fun socksProxy(): java.net.Proxy = java.net.Proxy(
+    java.net.Proxy.Type.SOCKS,
+    InetSocketAddress("127.0.0.1", 10808)
+)
+
+private suspend fun httpsPing(viaProxy: Boolean): Long? = withContext(Dispatchers.IO) {
     runCatching {
         val start = System.currentTimeMillis()
-        val conn = URL("https://www.gstatic.com/generate_204").openConnection()
-            as HttpURLConnection
+        val url = URL("https://www.gstatic.com/generate_204")
+        val conn = (if (viaProxy) url.openConnection(socksProxy())
+        else url.openConnection()) as HttpURLConnection
         conn.connectTimeout = 5000
         conn.readTimeout = 5000
         conn.responseCode
@@ -1127,10 +1147,11 @@ private suspend fun httpsPing(): Long? = withContext(Dispatchers.IO) {
     }.getOrNull()
 }
 
-private suspend fun downloadTest(): Double? = withContext(Dispatchers.IO) {
+private suspend fun downloadTest(viaProxy: Boolean): Double? = withContext(Dispatchers.IO) {
     runCatching {
-        val conn = URL("https://speed.cloudflare.com/__down?bytes=8000000")
-            .openConnection() as HttpURLConnection
+        val url = URL("https://speed.cloudflare.com/__down?bytes=8000000")
+        val conn = (if (viaProxy) url.openConnection(socksProxy())
+        else url.openConnection()) as HttpURLConnection
         conn.connectTimeout = 8000
         conn.readTimeout = 20000
         val start = System.nanoTime()
@@ -1149,11 +1170,12 @@ private suspend fun downloadTest(): Double? = withContext(Dispatchers.IO) {
     }.getOrNull()
 }
 
-private suspend fun uploadTest(): Double? = withContext(Dispatchers.IO) {
+private suspend fun uploadTest(viaProxy: Boolean): Double? = withContext(Dispatchers.IO) {
     runCatching {
         val payload = ByteArray(3_000_000) { 65 }
-        val conn = URL("https://speed.cloudflare.com/__up")
-            .openConnection() as HttpURLConnection
+        val url = URL("https://speed.cloudflare.com/__up")
+        val conn = (if (viaProxy) url.openConnection(socksProxy())
+        else url.openConnection()) as HttpURLConnection
         conn.requestMethod = "POST"
         conn.doOutput = true
         conn.connectTimeout = 8000

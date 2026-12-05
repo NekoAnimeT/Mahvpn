@@ -2,7 +2,7 @@ package ir.mahvpn.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
@@ -37,26 +37,28 @@ val VazirTypography = Typography(
     labelSmall = defaultTypography.labelSmall.copy(fontFamily = Vazir)
 )
 
-// Calm, deep, premium dark theme (v0.7 redesign): near-black charcoal with
-// depth, soft glass surfaces, and one muted slate-blue accent. No neon.
-// (Names kept from earlier versions: "Teal" is now the slate accent.)
-val Ink = Color(0xFF0A0B0D)         // background
-val SurfaceCard = Color(0xFF121519) // glass cards
-val SurfaceSoft = Color(0xFF1A1F26) // raised elements
-val Teal = Color(0xFF93A9C7)        // muted slate-blue accent
-val TealDeep = Color(0xFF5E7597)    // deeper slate (gradients)
-val OnTeal = Color(0xFF0B0F16)      // text on accent
-val Mist = Color(0xFFEDF1F6)        // primary text
-val Faint = Color(0xFF8B95A5)       // secondary text
-val Line = Color(0xFF232930)        // hairline borders
-val Danger = Color(0xFFFF6B6B)
+// Light, airy, premium theme (v0.8 redesign): warm porcelain background,
+// white soft-glass cards with gentle shadows, one muted olive-sage accent,
+// deep ink-green text. Calm and luxurious, no neon anywhere.
+// (Names kept from earlier versions: "Ink" is the background, "Mist" the
+// primary text, "Teal" the accent.)
+val Ink = Color(0xFFF5EFE8)         // background (warm porcelain)
+val SurfaceCard = Color(0xFFFFFFFF) // glass cards
+val SurfaceSoft = Color(0xFFE9EBE2) // raised elements (sage tint)
+val Teal = Color(0xFF687A58)        // muted olive-sage accent
+val TealDeep = Color(0xFF4C5B40)    // deeper olive (gradients)
+val OnTeal = Color(0xFFFFFFFF)      // text on accent
+val Mist = Color(0xFF1E241C)        // primary text
+val Faint = Color(0xFF7E8779)       // secondary text
+val Line = Color(0xFFDFE2D6)        // hairline borders
+val Danger = Color(0xFFC4554D)
 
 // Backwards-compatible alias: older code referred to the accent as Mint.
 val Mint = Teal
 
-private val MahColorScheme = darkColorScheme(
+private val MahColorScheme = lightColorScheme(
     primary = Teal,
-    onPrimary = Ink,
+    onPrimary = OnTeal,
     background = Ink,
     onBackground = Mist,
     surface = SurfaceCard,

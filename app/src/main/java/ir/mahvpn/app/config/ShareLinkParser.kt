@@ -180,7 +180,8 @@ object ShareLinkParser {
             "grpc" -> {
                 stream.put("network", "grpc")
                 stream.put("grpcSettings", JSONObject()
-                    .put("serviceName", params["serviceName"] ?: "")
+                    // queryParams() lowercases keys, so look up "servicename"
+                    .put("serviceName", params["servicename"] ?: "")
                     .put("multiMode", (params["mode"] ?: "") == "multi"))
             }
             "xhttp", "splithttp" -> {

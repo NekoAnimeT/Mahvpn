@@ -28,7 +28,9 @@ import kotlinx.coroutines.withContext
 class MahVpnService : VpnService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val engine: XrayEngine by lazy { LibXrayEngine(applicationContext) }
+    private val engine: XrayEngine by lazy {
+        LibXrayEngine(applicationContext) { msg -> _coreStatus.value = msg }
+    }
 
     private var tun: ParcelFileDescriptor? = null
     private var statsJob: Job? = null
@@ -75,6 +77,19 @@ class MahVpnService : VpnService() {
                 _lastError.value = null
                 startForeground(NOTIFICATION_ID, buildNotification("Connected — $name"))
                 startStatsLoop()
+                // Self-diagnostics: split "core cannot reach the server" from
+                // "server reached but the TUN path is broken" so a failure is
+                // visible in the UI instead of a silent dead tunnel.
+                scope.launch(Dispatchers.IO) {
+                    _diag.value = "در حال آزمایش اتصال…"
+                    delay(1200)
+                    val d = engine.measureDelay(PING_URL)
+                    _diag.value = if (d >= 0) {
+                        "سرور پاسخ می‌دهد · پینگ $d ms"
+                    } else {
+                        "سرور پاسخ نمی‌دهد؛ سرور دیگری را امتحان کنید"
+                    }
+                }
                 scope.launch(Dispatchers.IO) {
                     fetchPublicIp()?.let { ip ->
                         val geo = ir.mahvpn.app.data.GeoLocator.lookup(ip)
@@ -84,6 +99,9 @@ class MahVpnService : VpnService() {
                             exitCity = geo?.city,
                             exitCountryCode = geo?.countryCode
                         )
+                        val place = listOfNotNull(geo?.country, geo?.city)
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                        _diag.value = "تونل برقرار است · خروجی: $place"
                     }
                 }
             } catch (e: Exception) {
@@ -117,6 +135,7 @@ class MahVpnService : VpnService() {
         _connected.value = false
         _connectedSince.value = 0L
         _stats.value = TunnelStats()
+        _diag.value = null
     }
 
     /**
@@ -216,6 +235,14 @@ class MahVpnService : VpnService() {
 
         private val _lastError = MutableStateFlow<String?>(null)
         val lastError: StateFlow<String?> = _lastError
+
+        /** Last status line emitted by the Xray core itself. */
+        private val _coreStatus = MutableStateFlow<String?>(null)
+        val coreStatus: StateFlow<String?> = _coreStatus
+
+        /** Human-readable connection self-test result for the Home tab. */
+        private val _diag = MutableStateFlow<String?>(null)
+        val diag: StateFlow<String?> = _diag
 
         fun connectIntent(context: Context, name: String, configJson: String): Intent =
             Intent(context, MahVpnService::class.java).apply {

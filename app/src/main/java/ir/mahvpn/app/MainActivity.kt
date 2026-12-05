@@ -50,7 +50,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -102,13 +101,14 @@ import ir.mahvpn.app.ui.theme.TealDeep
 import ir.mahvpn.app.vpn.MahVpnService
 import ir.mahvpn.app.vpn.TunnelStats
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { Home, Servers, Speed, Settings }
+private enum class Tab { Home, Servers, Settings }
 
 @Composable
 private fun HomeScreen(
@@ -174,6 +174,7 @@ private fun HomeScreen(
     val stats by MahVpnService.stats.collectAsState()
     val connectedSince by MahVpnService.connectedSince.collectAsState()
     val lastError by MahVpnService.lastError.collectAsState()
+    val diag by MahVpnService.diag.collectAsState()
     val savedName by configStore.savedName.collectAsState(initial = "")
     val savedJson by configStore.savedText.collectAsState(initial = "")
     val servers by configStore.servers.collectAsState(initial = emptyList())
@@ -183,7 +184,6 @@ private fun HomeScreen(
     var tab by remember { mutableStateOf(Tab.Home) }
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
-    var subUrlInput by remember(subUrl) { mutableStateOf(subUrl) }
     var importText by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
 
@@ -195,7 +195,9 @@ private fun HomeScreen(
         fetching = true
         fetchError = null
         scope.launch {
-            SubscriptionFetcher.fetch(subUrlInput.trim()).onSuccess { list ->
+            // The subscription source is built in; it is not shown in the UI.
+            val url = subUrl.trim().ifBlank { ConfigStore.DEFAULT_SUB_URL }
+            SubscriptionFetcher.fetch(url).onSuccess { list ->
                 if (list.isEmpty()) {
                     fetchError = "سروری از این اشتراک پیدا نشد"
                 } else {
@@ -216,17 +218,51 @@ private fun HomeScreen(
     // First launch: pull the subscription automatically.
     LaunchedEffect(Unit) { if (servers.isEmpty()) refresh() }
 
-    // Measure server pings + resolve locations progressively.
+    // Ping every server (in parallel) whenever the list changes, resolve
+    // locations, and when the round completes: present servers sorted by
+    // ping with unreachable ones removed, and auto-select the fastest
+    // alive server when the current selection is gone or dead.
+    var pingsDone by remember { mutableStateOf(false) }
     LaunchedEffect(servers) {
+        if (servers.isEmpty()) {
+            pingsDone = false
+            return@LaunchedEffect
+        }
+        pingsDone = false
+        coroutineScope {
+            servers.map { server ->
+                async(Dispatchers.IO) {
+                    if (server.json !in pings) {
+                        pings[server.json] = tcpPing(server.host, server.port)
+                    }
+                }
+            }.awaitAll()
+        }
         for (server in servers) {
-            if (server.json !in pings) {
-                pings[server.json] = tcpPing(server.host, server.port)
-            }
             if (extractFlag(server.name) == null && server.host !in geos) {
                 GeoLocator.lookup(server.host)?.let { geos[server.host] = it }
             }
         }
+        pingsDone = true
     }
+    LaunchedEffect(pingsDone, servers, savedJson) {
+        if (pingsDone && servers.isNotEmpty()) {
+            val currentAlive = servers.any {
+                it.json == savedJson && (pings[it.json] ?: -1L) >= 0
+            }
+            if (!currentAlive) {
+                servers.filter { (pings[it.json] ?: -1L) >= 0 }
+                    .minByOrNull { pings[it.json] ?: Long.MAX_VALUE }
+                    ?.let { configStore.save(it.name, it.json) }
+            }
+        }
+    }
+    val aliveServers = servers
+        .filter { (pings[it.json] ?: -1L) >= 0 }
+        .sortedBy { pings[it.json] ?: Long.MAX_VALUE }
+    val pendingServers =
+        if (pingsDone) emptyList() else servers.filter { it.json !in pings }
+    val visibleServers = aliveServers + pendingServers
 
     Box(
         Modifier.fillMaxSize().background(Ink)
@@ -257,6 +293,7 @@ private fun HomeScreen(
                             stats = stats,
                             connectedSince = connectedSince,
                             configName = savedName,
+                            diag = diag,
                             canConnect = savedJson.isNotBlank(),
                             lastError = lastError,
                             onToggle = {
@@ -274,7 +311,9 @@ private fun HomeScreen(
                             onOpenServers = { tab = Tab.Servers }
                         )
                         Tab.Servers -> ServersTab(
-                            servers = servers,
+                            servers = visibleServers,
+                            totalCount = servers.size,
+                            pingsDone = pingsDone,
                             savedJson = savedJson,
                             pings = pings,
                             geos = geos,
@@ -287,14 +326,7 @@ private fun HomeScreen(
                                 tab = Tab.Home
                             }
                         )
-                        Tab.Speed -> SpeedTab(connected = connected, stats = stats)
                         Tab.Settings -> SettingsTab(
-                            subUrlInput = subUrlInput,
-                            onSubUrlChange = { subUrlInput = it },
-                            onSaveSubUrl = {
-                                scope.launch { configStore.setSubUrl(subUrlInput.trim()) }
-                                refresh()
-                            },
                             importText = importText,
                             onImportChange = { importText = it; importError = null },
                             importError = importError,
@@ -328,6 +360,7 @@ private fun HomeTab(
     stats: TunnelStats,
     connectedSince: Long,
     configName: String,
+    diag: String?,
     canConnect: Boolean,
     lastError: String?,
     onToggle: () -> Unit,
@@ -455,6 +488,15 @@ private fun HomeTab(
             Text(
                 "خطا: $it", color = MaterialTheme.colorScheme.error,
                 fontSize = 12.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // connection self-test verdict (server reachability + exit path)
+        if (connected && diag != null) {
+            Text(
+                diag, color = Faint, fontSize = 12.sp,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -648,6 +690,8 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun ServersTab(
     servers: List<SavedConfig>,
+    totalCount: Int,
+    pingsDone: Boolean,
     savedJson: String,
     pings: Map<String, Long?>,
     geos: Map<String, GeoInfo>,
@@ -691,10 +735,22 @@ private fun ServersTab(
         fetchError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
+        Text(
+            when {
+                totalCount == 0 -> ""
+                !pingsDone -> "در حال سنجش پینگ سرورها…"
+                else -> "مرتب‌شده بر اساس پینگ؛ سرورهای خاموش حذف شدند"
+            },
+            color = Faint, fontSize = 11.5.sp
+        )
         if (servers.isEmpty()) {
             Text(
-                if (fetching) "در حال دریافت فهرست سرورها…"
-                else "هنوز سروری نیست؛ به‌روزرسانی را بزنید",
+                when {
+                    fetching -> "در حال دریافت فهرست سرورها…"
+                    totalCount > 0 && pingsDone ->
+                        "سرور زنده‌ای پیدا نشد؛ به‌روزرسانی را بزنید"
+                    else -> "هنوز سروری نیست؛ به‌روزرسانی را بزنید"
+                },
                 color = Faint, fontSize = 13.sp
             )
         } else {
@@ -786,101 +842,10 @@ private fun PingBadge(ping: Long?) {
     }
 }
 
-// --------------------------------------------------------------- speed tab
-
-@Composable
-private fun SpeedTab(connected: Boolean, stats: TunnelStats) {
-    val scope = rememberCoroutineScope()
-    var running by remember { mutableStateOf(false) }
-    var phase by remember { mutableStateOf("") }
-    var pingResult by remember { mutableStateOf<String?>(null) }
-    var downResult by remember { mutableStateOf<String?>(null) }
-    var upResult by remember { mutableStateOf<String?>(null) }
-
-    fun startTest() {
-        if (running) return
-        running = true
-        pingResult = null; downResult = null; upResult = null
-        scope.launch {
-            phase = "در حال سنجش پینگ…"
-            pingResult = if (connected && stats.pingMs >= 0) {
-                "${stats.pingMs} ms"
-            } else {
-                httpsPing(viaProxy = connected)?.let { "$it ms" } ?: "—"
-            }
-            phase = "در حال سنجش سرعت دانلود…"
-            downResult = downloadTest(viaProxy = connected)?.let { formatMbps(it) } ?: "—"
-            phase = "در حال سنجش سرعت آپلود…"
-            upResult = uploadTest(viaProxy = connected)?.let { formatMbps(it) } ?: "—"
-            phase = ""
-            running = false
-        }
-    }
-
-    Column(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("تست سرعت", color = Mist, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-        Text(
-            if (connected) "تست از مسیر تونل فعلی انجام می‌شود"
-            else "تونل خاموش است؛ تست روی اتصال مستقیم انجام می‌شود",
-            color = Faint, fontSize = 12.sp
-        )
-        GlassCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(vertical = 8.dp)) {
-                SpeedRow("پینگ", pingResult)
-                SpeedRow("دانلود", downResult)
-                SpeedRow("آپلود", upResult)
-            }
-        }
-        if (phase.isNotBlank()) {
-            Text(phase, color = Faint, fontSize = 12.5.sp)
-        }
-        Box(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (running) SurfaceSoft else Teal)
-                .clickable(enabled = !running) { startTest() }
-                .padding(vertical = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (running) "در حال انجام تست…" else "شروع تست",
-                color = if (running) Faint else OnTealSafe,
-                fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-    }
-}
-
-private val OnTealSafe: Color = Color(0xFFFFFFFF)
-
-@Composable
-private fun SpeedRow(label: String, value: String?) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = Faint, fontSize = 13.sp)
-        Spacer(Modifier.weight(1f))
-        Text(
-            value ?: "—", color = Mist, fontSize = 16.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
 // ------------------------------------------------------------ settings tab
 
 @Composable
 private fun SettingsTab(
-    subUrlInput: String,
-    onSubUrlChange: (String) -> Unit,
-    onSaveSubUrl: () -> Unit,
     importText: String,
     onImportChange: (String) -> Unit,
     importError: String?,
@@ -893,23 +858,6 @@ private fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("تنظیمات", color = Mist, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-
-        GlassCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("پیوند اشتراک", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                OutlinedTextField(
-                    value = subUrlInput,
-                    onValueChange = onSubUrlChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall
-                )
-                ActionRow("ذخیره و به‌روزرسانی", onSaveSubUrl)
-            }
-        }
 
         GlassCard(Modifier.fillMaxWidth()) {
             Column(
@@ -961,7 +909,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "نسخه ۰.۸.۰", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۰.۹.۰", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))
@@ -1028,7 +976,6 @@ private fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
         ) {
             NavItem(Icons.Outlined.Home, "خانه", tab == Tab.Home) { onSelect(Tab.Home) }
             NavItem(Icons.Outlined.Public, "سرورها", tab == Tab.Servers) { onSelect(Tab.Servers) }
-            NavItem(Icons.Outlined.Speed, "تست سرعت", tab == Tab.Speed) { onSelect(Tab.Speed) }
             NavItem(Icons.Outlined.Settings, "تنظیمات", tab == Tab.Settings) { onSelect(Tab.Settings) }
         }
     }
@@ -1115,8 +1062,6 @@ private fun formatBytes(bytes: Long): String {
 
 private fun formatSpeed(bps: Long): String = "${formatBytes(bps)}/s"
 
-private fun formatMbps(bytesPerSec: Double): String =
-    String.format(Locale.US, "%.1f Mbps", bytesPerSec * 8 / 1_000_000.0)
 
 private suspend fun tcpPing(host: String, port: Int): Long? = withContext(Dispatchers.IO) {
     runCatching {
@@ -1124,68 +1069,4 @@ private suspend fun tcpPing(host: String, port: Int): Long? = withContext(Dispat
         Socket().use { it.connect(InetSocketAddress(host, port), 3000) }
         (System.nanoTime() - start) / 1_000_000
     }.getOrNull()?.let { it } ?: -1L
-}
-
-/** The app itself is excluded from the TUN, so tunnel measurements from
- *  inside the app must go through the core's local SOCKS inbound. */
-private fun socksProxy(): java.net.Proxy = java.net.Proxy(
-    java.net.Proxy.Type.SOCKS,
-    InetSocketAddress("127.0.0.1", 10808)
-)
-
-private suspend fun httpsPing(viaProxy: Boolean): Long? = withContext(Dispatchers.IO) {
-    runCatching {
-        val start = System.currentTimeMillis()
-        val url = URL("https://www.gstatic.com/generate_204")
-        val conn = (if (viaProxy) url.openConnection(socksProxy())
-        else url.openConnection()) as HttpURLConnection
-        conn.connectTimeout = 5000
-        conn.readTimeout = 5000
-        conn.responseCode
-        conn.disconnect()
-        System.currentTimeMillis() - start
-    }.getOrNull()
-}
-
-private suspend fun downloadTest(viaProxy: Boolean): Double? = withContext(Dispatchers.IO) {
-    runCatching {
-        val url = URL("https://speed.cloudflare.com/__down?bytes=8000000")
-        val conn = (if (viaProxy) url.openConnection(socksProxy())
-        else url.openConnection()) as HttpURLConnection
-        conn.connectTimeout = 8000
-        conn.readTimeout = 20000
-        val start = System.nanoTime()
-        var total = 0L
-        conn.inputStream.use { input ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-            }
-        }
-        conn.disconnect()
-        val seconds = (System.nanoTime() - start) / 1e9
-        if (seconds > 0) total / seconds else null
-    }.getOrNull()
-}
-
-private suspend fun uploadTest(viaProxy: Boolean): Double? = withContext(Dispatchers.IO) {
-    runCatching {
-        val payload = ByteArray(3_000_000) { 65 }
-        val url = URL("https://speed.cloudflare.com/__up")
-        val conn = (if (viaProxy) url.openConnection(socksProxy())
-        else url.openConnection()) as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.connectTimeout = 8000
-        conn.readTimeout = 20000
-        conn.setFixedLengthStreamingMode(payload.size)
-        val start = System.nanoTime()
-        conn.outputStream.use { it.write(payload) }
-        conn.responseCode
-        conn.disconnect()
-        val seconds = (System.nanoTime() - start) / 1e9
-        if (seconds > 0) payload.size / seconds else null
-    }.getOrNull()
 }

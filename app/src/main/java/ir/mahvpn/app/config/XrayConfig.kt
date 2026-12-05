@@ -70,6 +70,38 @@ object XrayConfig {
                     .put("queryStrategy", "UseIPv4")
             )
         }
+
+        // Iran-friendly routing (the same idea as MahsaNG's bypass mode):
+        // Iranian and private/LAN destinations go direct, everything else
+        // through the proxy. Uses the geoip/geosite assets bundled in the
+        // core. Only added when the config brings no routing of its own.
+        if (!raw.has("routing")) {
+            raw.put(
+                "routing", JSONObject()
+                    .put("domainStrategy", "IPIfNonMatch")
+                    .put(
+                        "rules", JSONArray()
+                            .put(
+                                JSONObject()
+                                    .put("type", "field")
+                                    .put("ip", JSONArray().put("geoip:private"))
+                                    .put("outboundTag", "direct")
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("type", "field")
+                                    .put("ip", JSONArray().put("geoip:ir"))
+                                    .put("outboundTag", "direct")
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("type", "field")
+                                    .put("domain", JSONArray().put("geosite:ir"))
+                                    .put("outboundTag", "direct")
+                            )
+                    )
+            )
+        }
         return raw
     }
 

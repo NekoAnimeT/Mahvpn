@@ -35,7 +35,10 @@ interface XrayEngine {
  * If a future AAR release changes a signature, this is the only file that
  * needs to change.
  */
-class LibXrayEngine(private val context: Context) : XrayEngine {
+class LibXrayEngine(
+    private val context: Context,
+    private val onStatus: (String) -> Unit = {}
+) : XrayEngine {
 
     private var controller: CoreController? = null
 
@@ -44,7 +47,10 @@ class LibXrayEngine(private val context: Context) : XrayEngine {
         val c = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long = 0
             override fun shutdown(): Long = 0
-            override fun onEmitStatus(code: Long, msg: String?): Long = 0
+            override fun onEmitStatus(code: Long, msg: String?): Long {
+                if (!msg.isNullOrBlank()) onStatus(msg)
+                return 0
+            }
         })
         controller = c
         c.startLoop(configJson, tunFd)

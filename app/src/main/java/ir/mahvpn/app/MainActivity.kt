@@ -98,6 +98,19 @@ import ir.mahvpn.app.ui.theme.SurfaceCard
 import ir.mahvpn.app.ui.theme.SurfaceSoft
 import ir.mahvpn.app.ui.theme.Teal
 import ir.mahvpn.app.ui.theme.TealDeep
+import ir.mahvpn.app.ui.theme.Accent
+import ir.mahvpn.app.ui.theme.AccentSoft
+import ir.mahvpn.app.ui.theme.SurfaceElev
+import ir.mahvpn.app.ui.theme.Muted
+import ir.mahvpn.app.ui.components.GlassCard
+import ir.mahvpn.app.ui.components.PowerDial
+import ir.mahvpn.app.ui.components.PremiumBottomNav
+import ir.mahvpn.app.ui.components.AppTab
+import ir.mahvpn.app.ui.components.cleanServerName
+import ir.mahvpn.app.ui.components.formatDuration as fmtDuration
+import ir.mahvpn.app.ui.components.formatSpeed as fmtSpeed
+import ir.mahvpn.app.ui.components.extractCountryCode
+
 import ir.mahvpn.app.vpn.MahVpnService
 import ir.mahvpn.app.vpn.TunnelStats
 import kotlinx.coroutines.Dispatchers
@@ -239,7 +252,7 @@ private fun HomeScreen(
             }.awaitAll()
         }
         for (server in servers) {
-            if (extractFlag(server.name) == null && server.host !in geos) {
+            if (extractCountryCode(server.name) == null && server.host !in geos) {
                 GeoLocator.lookup(server.host)?.let { geos[server.host] = it }
             }
         }
@@ -512,129 +525,8 @@ private fun HomeTab(
 }
 
 @Composable
-private fun PowerDial(connected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val infinite = rememberInfiniteTransition(label = "dial")
-    val rotation by infinite.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(60000, easing = LinearEasing)),
-        label = "rotation"
-    )
-    val breath by infinite.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(2800, easing = LinearEasing), RepeatMode.Reverse
-        ),
-        label = "breath"
-    )
-    val buttonScale by animateFloatAsState(
-        targetValue = if (connected) 1f else 0.96f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "buttonScale"
-    )
-
-    // soft particle burst when the tunnel comes up
-    val burst = remember { Animatable(1f) }
-    LaunchedEffect(connected) {
-        if (connected) {
-            burst.snapTo(0f)
-            burst.animateTo(1f, tween(1800, easing = LinearEasing))
-        }
-    }
-    val particles = remember {
-        List(16) {
-            val angle = Random(42 + it).nextFloat() * 360f
-            val dist = 120f + Random(7 + it).nextFloat() * 90f
-            Triple(angle, dist, 1.5f + Random(13 + it).nextFloat() * 2f)
-        }
-    }
-
-    Box(
-        Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.size(252.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val cx = size.width / 2
-                val cy = size.height / 2
-                // breathing halo
-                drawCircle(
-                    color = Teal.copy(alpha = 0.05f + breath * 0.05f),
-                    radius = (104f + breath * 7f).dp.toPx(),
-                    center = Offset(cx, cy)
-                )
-                // thin static ring
-                drawCircle(
-                    color = Line,
-                    radius = 112.dp.toPx(),
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.dp.toPx())
-                )
-                // slowly rotating dashed ring
-                withTransform({ rotate(rotation, Offset(cx, cy)) }) {
-                    drawCircle(
-                        color = Teal.copy(alpha = if (connected) 0.5f else 0.28f),
-                        radius = 96.dp.toPx(),
-                        center = Offset(cx, cy),
-                        style = Stroke(
-                            width = 1.2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(
-                                floatArrayOf(2.dp.toPx(), 13.dp.toPx())
-                            )
-                        )
-                    )
-                }
-                // particles on connect
-                if (burst.value < 1f) {
-                    val t = burst.value
-                    val ease = 1f - (1f - t) * (1f - t)
-                    particles.forEach { (angle, dist, r) ->
-                        val rad = Math.toRadians(angle.toDouble())
-                        val d = (dist * ease).dp.toPx()
-                        drawCircle(
-                            color = Teal.copy(alpha = (1f - t) * 0.55f),
-                            radius = r.dp.toPx(),
-                            center = Offset(
-                                cx + (cos(rad) * d).toFloat(),
-                                cy + (sin(rad) * d).toFloat()
-                            )
-                        )
-                    }
-                }
-            }
-            // center button
-            Box(
-                Modifier.size(118.dp).scale(buttonScale)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(SurfaceSoft, SurfaceCard)
-                        )
-                    )
-                    .border(
-                        1.dp,
-                        if (connected) Teal.copy(alpha = 0.65f) else Line,
-                        CircleShape
-                    )
-                    .clickable(enabled = enabled) { onClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.PowerSettingsNew,
-                    contentDescription = "اتصال",
-                    tint = if (connected) Teal else Mist,
-                    modifier = Modifier.size(40.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ServerSummaryCard(configName: String, onClick: () -> Unit) {
-    val flag = extractFlag(configName) ?: "🌐"
+    val flag = extractCountryCode(configName) ?: ""
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick
@@ -645,14 +537,19 @@ private fun ServerSummaryCard(configName: String, onClick: () -> Unit) {
         ) {
             Box(
                 Modifier.background(SurfaceSoft, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
-                Text(flag, fontSize = 22.sp)
+                Text(
+                    if (flag.isNotBlank()) flag else "—",
+                    color = Accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
             Spacer(Modifier.padding(horizontal = 6.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (configName.isNotBlank()) cleanName(configName) else "سروری انتخاب نشده",
+                    if (configName.isNotBlank()) cleanServerName(configName) else "سروری انتخاب نشده",
                     color = Mist, fontSize = 14.5.sp, fontWeight = FontWeight.Medium
                 )
                 Text("اتصال هوشمند", color = Teal, fontSize = 11.5.sp)
@@ -776,9 +673,9 @@ private fun ServerCard(
     geo: GeoInfo?,
     onClick: () -> Unit
 ) {
-    val flag = extractFlag(server.name) ?: geo?.flag ?: "🌐"
+    val flag = extractCountryCode(server.name) ?: geo?.flag ?: ""
     val title = geo?.let { "${it.country} · ${it.city}".trim(' ', '·') }
-        ?: cleanName(server.name)
+        ?: cleanServerName(server.name)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val lift by animateFloatAsState(
@@ -798,9 +695,14 @@ private fun ServerCard(
         ) {
             Box(
                 Modifier.background(SurfaceSoft, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
-                Text(flag, fontSize = 22.sp)
+                Text(
+                    if (flag.isNotBlank()) flag else "—",
+                    color = Accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
             Spacer(Modifier.padding(horizontal = 6.dp))
             Column(Modifier.weight(1f)) {
@@ -909,7 +811,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "نسخه ۰.۹.۰", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۱.۰.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))
@@ -942,12 +844,12 @@ private fun GlassCard(
 ) {
     var m = modifier
         .shadow(
-            12.dp, RoundedCornerShape(20.dp),
-            ambientColor = Color.Black.copy(alpha = 0.05f),
-            spotColor = Color.Black.copy(alpha = 0.07f)
+            18.dp, RoundedCornerShape(22.dp),
+            ambientColor = Color.Black.copy(alpha = 0.40f),
+            spotColor = Color.Black.copy(alpha = 0.50f)
         )
-        .background(SurfaceCard.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
-        .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+        .background(SurfaceCard, RoundedCornerShape(22.dp))
+        .border(1.dp, borderColor, RoundedCornerShape(22.dp))
     if (onClick != null) {
         m = if (interactionSource != null) {
             m.clickable(interactionSource = interactionSource, indication = null) { onClick() }
@@ -965,9 +867,9 @@ private fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
         Row(
             Modifier.fillMaxWidth()
                 .shadow(
-                    16.dp, RoundedCornerShape(26.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.06f),
-                    spotColor = Color.Black.copy(alpha = 0.09f)
+                    20.dp, RoundedCornerShape(28.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.55f)
                 )
                 .background(SurfaceCard, RoundedCornerShape(26.dp))
                 .border(1.dp, Line, RoundedCornerShape(26.dp))
@@ -1016,26 +918,6 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick
 }
 
 // ---------------------------------------------------------------- helpers
-
-private fun extractFlag(name: String): String? {
-    val codePoints = name.codePoints().toArray()
-    for (i in 0 until codePoints.size - 1) {
-        val a = codePoints[i]
-        val b = codePoints[i + 1]
-        if (a in 0x1F1E6..0x1F1FF && b in 0x1F1E6..0x1F1FF) {
-            return String(Character.toChars(a)) + String(Character.toChars(b))
-        }
-    }
-    return null
-}
-
-private fun cleanName(name: String): String {
-    var n = name.trim()
-    extractFlag(n)?.let { n = n.removePrefix(it).trim() }
-    n = n.replace("DailyCfg", "").trim()
-    if ("┇" in n) n = n.substringAfterLast("┇").trim()
-    return n.ifBlank { name }
-}
 
 private fun formatDuration(ms: Long): String {
     if (ms <= 0) return "00:00"

@@ -443,6 +443,14 @@ private fun HomeScreen(
     var pendingFeedMode by remember { mutableStateOf<ProtocolMode?>(null) }
     var protoWarpRegistering by remember { mutableStateOf(false) }
     var protoWarpMessage by remember { mutableStateOf<String?>(null) }
+    /** Mode transforms applied to a config right before connecting. */
+    fun effectiveConfig(name: String, rawJson: String): Pair<String, String> =
+        if (mode == ProtocolMode.MIMET) {
+            name to ir.mahvpn.app.config.XrayConfig
+                .applyMimetSni(rawJson, mimetDomain)
+        } else {
+            name to rawJson
+        }
     fun connectSelected() {
         val targetIsWarp = mode == ProtocolMode.MASQUE || savedJson == warpServer.json
         if (targetIsWarp && warpRegJson.isBlank() && !preparingWarp) {
@@ -476,14 +484,6 @@ private fun HomeScreen(
         }
     }
 
-    /** Mode transforms applied to a config right before connecting. */
-    fun effectiveConfig(name: String, rawJson: String): Pair<String, String> =
-        if (mode == ProtocolMode.MIMET) {
-            name to ir.mahvpn.app.config.XrayConfig
-                .applyMimetSni(rawJson, mimetDomain)
-        } else {
-            name to rawJson
-        }
 
     // Mark a server healthy once it provably carried traffic (real exit
     // IP seen through it) — shown as a badge in the server list.

@@ -3,6 +3,11 @@ package ir.mahvpn.app.vpn
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.app.NotificationCompat
+import ir.mahvpn.app.MainActivity
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
@@ -51,6 +56,35 @@ class MahVpnService : VpnService() {
      */
     @Volatile
     private var userStop = false
+
+    @Volatile
+    private var screenOn = true
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOn = false
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOn = true
+                    // refresh notification once when screen comes back
+                    if (_connected.value) {
+                        val s = _stats.value
+                        startForeground(
+                            NOTIFICATION_ID,
+                            buildLiveNotification(
+                                lastName,
+                                formatSpeed(s.downloadSpeedBps),
+                                formatSpeed(s.uploadSpeedBps),
+                                formatBytes(s.downloadTotalBytes + s.uploadTotalBytes)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     /** Incremented on every connect and every stop; stats loops capture
      *  their generation and go silent once it no longer matches. */
@@ -138,6 +172,12 @@ class MahVpnService : VpnService() {
                 store.setWasConnected(true)
                 logEvent("tunnel up")
                 startForeground(NOTIFICATION_ID, buildNotification("Connected — $name"))
+                try {
+                    registerReceiver(screenReceiver, IntentFilter().apply {
+                        addAction(Intent.ACTION_SCREEN_ON)
+                        addAction(Intent.ACTION_SCREEN_OFF)
+                    })
+                } catch (_: Exception) { }
                 startStatsLoop(gen)
                 // Self-diagnostics: split "core cannot reach the server" from
                 // "server reached but the TUN path is broken" so a failure is
@@ -203,6 +243,7 @@ class MahVpnService : VpnService() {
     }
 
     private fun teardown() {
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) { }
         statsJob?.cancel()
         scope.launch(Dispatchers.IO) { engine.stop() }
         runCatching { tun?.close() }
@@ -310,48 +351,115 @@ class MahVpnService : VpnService() {
                 totalUp += upDelta
                 totalDown += downDelta
                 val ping = if (tick % 5 == 0) engine.measureDelay(PING_URL) else _stats.value.pingMs
-                _stats.value = _stats.value.copy(
+                val newStats = _stats.value.copy(
                     pingMs = ping,
                     downloadSpeedBps = downDelta.coerceAtLeast(0),
                     uploadSpeedBps = upDelta.coerceAtLeast(0),
                     downloadTotalBytes = totalDown,
                     uploadTotalBytes = totalUp
                 )
+                _stats.value = newStats
+                // Live notification only while screen is on (battery friendly)
+                if (screenOn && tick % 2 == 0) {
+                    try {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            buildLiveNotification(
+                                lastName,
+                                formatSpeed(newStats.downloadSpeedBps),
+                                formatSpeed(newStats.uploadSpeedBps),
+                                formatBytes(newStats.downloadTotalBytes + newStats.uploadTotalBytes)
+                            )
+                        )
+                    } catch (_: Exception) { }
+                }
                 tick++
             }
         }
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "VPN status", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "وضعیت اتصال وی‌پی‌ان",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "نمایش سرعت لحظه‌ای و وضعیت تونل"
+                setShowBadge(false)
+            }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        val disconnectIntent = android.app.PendingIntent.getService(
-            this,
-            2,
-            disconnectIntent(this),
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or
-                android.app.PendingIntent.FLAG_IMMUTABLE
+    }
+
+    private fun buildNotification(text: String): Notification {
+        ensureChannel()
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return builder
+        val disconnectPi = PendingIntent.getService(
+            this, 2,
+            disconnectIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("MahVPN")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setOngoing(true)
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "قطع اتصال",
-                disconnectIntent
-            )
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openApp)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "قطع اتصال", disconnectPi)
             .build()
     }
+
+    private fun buildLiveNotification(
+        serverName: String,
+        downSpeed: String,
+        upSpeed: String,
+        totalTraffic: String
+    ): Notification {
+        ensureChannel()
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val disconnectPi = PendingIntent.getService(
+            this, 2,
+            disconnectIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("متصل به $serverName")
+            .setContentText("↓ $downSpeed  ·  ↑ $upSpeed  ($totalTraffic)")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openApp)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "قطع اتصال", disconnectPi)
+            .build()
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val units = listOf("KB", "MB", "GB")
+        var v = bytes.toDouble()
+        var u = "B"
+        for (unit in units) {
+            v /= 1024.0
+            u = unit
+            if (v < 1024) break
+        }
+        return String.format("%.1f %s", v, u)
+    }
+
+    private fun formatSpeed(bps: Long): String = "${formatBytes(bps)}/s"
+
 
     companion object {
         const val ACTION_CONNECT = "ir.mahvpn.app.action.CONNECT"
@@ -366,6 +474,9 @@ class MahVpnService : VpnService() {
 
         private val _connected = MutableStateFlow(false)
         val connected: StateFlow<Boolean> = _connected
+
+        /** True while the VPN tunnel is up (for Quick Settings Tile). */
+        val isServiceRunning: Boolean get() = _connected.value
 
         private val _connecting = MutableStateFlow(false)
         val connecting: StateFlow<Boolean> = _connecting

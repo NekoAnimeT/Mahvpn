@@ -12,8 +12,8 @@ android {
         applicationId = "ir.mahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.3.0"
+        versionCode = 20
+        versionName = "2.0.0-alpha"
     }
 
     // Release signing comes from CI secrets (env vars). Local builds without
@@ -43,7 +43,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

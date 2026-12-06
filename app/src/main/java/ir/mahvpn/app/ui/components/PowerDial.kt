@@ -36,26 +36,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
-import ir.mahvpn.app.ui.theme.Accent
-import ir.mahvpn.app.ui.theme.Ink
-import ir.mahvpn.app.ui.theme.Line
-import ir.mahvpn.app.ui.theme.Mist
-import ir.mahvpn.app.ui.theme.SurfaceCard
-import ir.mahvpn.app.ui.theme.SurfaceElev
-import ir.mahvpn.app.ui.theme.SurfaceSoft
+import ir.mahvpn.app.ui.theme.LocalMahColors
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Premium central connection dial.
- * Features:
- * - Soft breathing halo
- * - Slowly rotating dashed ring
- * - Particle burst on connect
- * - Spring-based scale feedback
- * - Refined radial gradient button
- * Designed to feel calm, expensive and intentional.
+ * Connection dial — double geometric ring inspired by girih / stonework.
+ * Color shifts from stone gray to turquoise when connected. No neon glow.
  */
 @Composable
 fun PowerDial(
@@ -63,114 +51,104 @@ fun PowerDial(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val c = LocalMahColors.current
     val infinite = rememberInfiniteTransition(label = "dial")
 
     val rotation by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(48000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            tween(42000, easing = LinearEasing),
+            RepeatMode.Restart
         ),
-        label = "rotation"
+        label = "rot"
     )
-
     val breath by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
+            tween(3400, easing = LinearEasing),
+            RepeatMode.Reverse
         ),
         label = "breath"
     )
-
-    val buttonScale by animateFloatAsState(
-        targetValue = if (connected) 1.0f else 0.97f,
+    val scale by animateFloatAsState(
+        targetValue = if (connected) 1f else 0.97f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "buttonScale"
+        label = "scale"
     )
-
-    // Soft particle burst when the tunnel comes up
     val burst = remember { Animatable(1f) }
     LaunchedEffect(connected) {
         if (connected) {
             burst.snapTo(0f)
-            burst.animateTo(1f, tween(2200, easing = LinearEasing))
+            burst.animateTo(1f, tween(2000, easing = LinearEasing))
         }
     }
-
     val particles = remember {
-        List(20) {
-            val angle = Random(42 + it).nextFloat() * 360f
-            val dist = 110f + Random(7 + it).nextFloat() * 100f
-            val radius = 1.2f + Random(13 + it).nextFloat() * 2.4f
-            Triple(angle, dist, radius)
+        List(14) {
+            Triple(
+                Random(40 + it).nextFloat() * 360f,
+                105f + Random(9 + it).nextFloat() * 85f,
+                1.1f + Random(11 + it).nextFloat() * 1.8f
+            )
         }
     }
 
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier.size(268.dp),
-            contentAlignment = Alignment.Center
-        ) {
+    val ringColor = if (connected) c.primary else c.line
+    val ringAlpha = if (connected) 0.65f else 0.35f
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
 
-                // Outer breathing halo — very soft
+                // soft breath (very subtle, not neon)
                 drawCircle(
-                    color = Accent.copy(alpha = 0.04f + breath * 0.06f),
-                    radius = (112f + breath * 10f).dp.toPx(),
+                    color = c.primary.copy(alpha = 0.03f + breath * 0.04f),
+                    radius = (108f + breath * 8f).dp.toPx(),
                     center = Offset(cx, cy)
                 )
-
-                // Thin static outer ring
+                // outer thin stone ring
                 drawCircle(
-                    color = Line,
-                    radius = 118.dp.toPx(),
+                    color = c.line,
+                    radius = 114.dp.toPx(),
                     center = Offset(cx, cy),
-                    style = Stroke(width = 1.1.dp.toPx())
+                    style = Stroke(1.1.dp.toPx())
                 )
-
-                // Slowly rotating dashed accent ring
+                // rotating dashed geometric ring
                 withTransform({ rotate(rotation, Offset(cx, cy)) }) {
                     drawCircle(
-                        color = Accent.copy(alpha = if (connected) 0.55f else 0.22f),
-                        radius = 100.dp.toPx(),
+                        color = ringColor.copy(alpha = ringAlpha),
+                        radius = 98.dp.toPx(),
                         center = Offset(cx, cy),
                         style = Stroke(
-                            width = 1.35.dp.toPx(),
+                            width = 1.4.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(
-                                floatArrayOf(3.dp.toPx(), 14.dp.toPx())
+                                floatArrayOf(4.dp.toPx(), 11.dp.toPx())
                             )
                         )
                     )
                 }
-
-                // Secondary inner thin ring
+                // inner solid thin ring
                 drawCircle(
-                    color = Line.copy(alpha = 0.7f),
-                    radius = 86.dp.toPx(),
+                    color = c.line.copy(alpha = 0.8f),
+                    radius = 84.dp.toPx(),
                     center = Offset(cx, cy),
-                    style = Stroke(width = 0.9.dp.toPx())
+                    style = Stroke(0.9.dp.toPx())
                 )
-
-                // Particle burst on connect
+                // soft particle burst on connect
                 if (burst.value < 1f) {
                     val t = burst.value
-                    val ease = 1f - (1f - t) * (1f - t) // easeOutQuad
+                    val ease = 1f - (1f - t) * (1f - t)
                     particles.forEach { (angle, dist, r) ->
                         val rad = Math.toRadians(angle.toDouble())
                         val d = (dist * ease).dp.toPx()
                         drawCircle(
-                            color = Accent.copy(alpha = (1f - t) * 0.5f),
+                            color = c.primary.copy(alpha = (1f - t) * 0.45f),
                             radius = r.dp.toPx(),
                             center = Offset(
                                 cx + (cos(rad) * d).toFloat(),
@@ -181,30 +159,29 @@ fun PowerDial(
                 }
             }
 
-            // Center power button
             Box(
-                modifier = Modifier
-                    .size(122.dp)
-                    .scale(buttonScale)
+                Modifier
+                    .size(120.dp)
+                    .scale(scale)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(SurfaceElev, SurfaceCard, SurfaceSoft)
+                            listOf(c.surfaceElev, c.surface, c.surfaceSoft)
                         )
                     )
                     .border(
-                        width = 1.2.dp,
-                        color = if (connected) Accent.copy(alpha = 0.7f) else Line,
-                        shape = CircleShape
+                        1.2.dp,
+                        if (connected) c.primary.copy(alpha = 0.7f) else c.line,
+                        CircleShape
                     )
                     .clickable(enabled = enabled) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.PowerSettingsNew,
+                    Icons.Filled.PowerSettingsNew,
                     contentDescription = "اتصال",
-                    tint = if (connected) Accent else Mist,
-                    modifier = Modifier.size(42.dp)
+                    tint = if (connected) c.primary else c.onBg,
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }

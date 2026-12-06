@@ -106,6 +106,13 @@ import ir.mahvpn.app.ui.theme.Faint
 import ir.mahvpn.app.ui.theme.Ink
 import ir.mahvpn.app.ui.theme.Line
 import ir.mahvpn.app.ui.theme.MahVpnTheme
+import ir.mahvpn.app.ui.theme.ThemeMode
+import ir.mahvpn.app.ui.theme.CulturalStyle
+import ir.mahvpn.app.ui.components.SplashScreen
+import ir.mahvpn.app.ui.components.AnimatedSplashScreen
+import ir.mahvpn.app.ui.components.CulturalBackground
+import ir.mahvpn.app.ui.theme.LocalMahColors
+
 import ir.mahvpn.app.ui.theme.Mist
 import ir.mahvpn.app.ui.theme.SurfaceCard
 import ir.mahvpn.app.ui.theme.SurfaceSoft
@@ -131,6 +138,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -157,14 +165,40 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         configStore = ConfigStore(applicationContext)
         setContent {
-            MahVpnTheme {
+            val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
+            val culturalStr by configStore.culturalStyle.collectAsState(initial = "PERSEPOLIS")
+            var showSplash by remember { mutableStateOf(true) }
+
+            val themeMode = when (themeModeStr) {
+                "DARK" -> ThemeMode.DARK
+                "LIGHT" -> ThemeMode.LIGHT
+                else -> ThemeMode.SYSTEM
+            }
+            val cultural = when (culturalStr) {
+                "AUTO" -> CulturalStyle.AUTO
+                "ISFAHAN" -> CulturalStyle.ISFAHAN
+                "YAZD" -> CulturalStyle.YAZD
+                "HAFEZIEH" -> CulturalStyle.HAFEZIEH
+                "PATTERN" -> CulturalStyle.PATTERN
+                "NONE" -> CulturalStyle.NONE
+                else -> CulturalStyle.PERSEPOLIS
+            }
+
+            MahVpnTheme(themeMode = themeMode) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    HomeScreen(
-                        configStore = configStore,
-                        onConnect = { name, json -> requestConnect(name, json) },
-                        onPause = { startService(MahVpnService.pauseIntent(this)) },
-                        onDisconnect = { startService(MahVpnService.disconnectIntent(this)) }
-                    )
+                    if (showSplash) {
+                        AnimatedSplashScreen(onInitializationComplete = { showSplash = false })
+                    } else {
+                        Box(Modifier.fillMaxSize()) {
+                            CulturalBackground(style = cultural)
+                            HomeScreen(
+                                configStore = configStore,
+                                onConnect = { name, json -> requestConnect(name, json) },
+                                onPause = { startService(MahVpnService.pauseIntent(this@MainActivity)) },
+                                onDisconnect = { startService(MahVpnService.disconnectIntent(this@MainActivity)) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -216,6 +250,8 @@ private fun HomeScreen(
     val servers by configStore.servers.collectAsState(initial = emptyList())
     val subUrl by configStore.subUrl.collectAsState(initial = ConfigStore.DEFAULT_SUB_URL)
     val lastUpdate by configStore.lastUpdate.collectAsState(initial = "")
+    val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
+    val culturalStr by configStore.culturalStyle.collectAsState(initial = "PERSEPOLIS")
 
     var tab by remember { mutableStateOf(Tab.Home) }
     var fetching by remember { mutableStateOf(false) }
@@ -495,7 +531,11 @@ private fun HomeScreen(
                                 scope.launch { configStore.setWarpRegistration(json) }
                             },
                             diag = diag,
-                            logLines = logLines
+                            logLines = logLines,
+                            themeMode = themeModeStr,
+                            onThemeModeChange = { scope.launch { configStore.setThemeMode(it) } },
+                            culturalStyle = culturalStr,
+                            onCulturalStyleChange = { scope.launch { configStore.setCulturalStyle(it) } }
                         )
                     }
                 }
@@ -1090,7 +1130,11 @@ private fun SettingsTab(
     hasPersonalWarp: Boolean,
     onWarpRegistered: (String) -> Unit,
     diag: String?,
-    logLines: List<String>
+    logLines: List<String>,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
+    culturalStyle: String,
+    onCulturalStyleChange: (String) -> Unit
 ) {
     val settingsScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -1139,6 +1183,79 @@ private fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("تنظیمات", color = Mist, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+
+        // —— ظاهر و تم ——
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("ظاهر و تم", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("تم برنامه", color = Faint, fontSize = 12.sp)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "SYSTEM" to "سیستم",
+                        "DARK" to "تاریک",
+                        "LIGHT" to "روشن"
+                    ).forEach { (key, label) ->
+                        val selected = themeMode == key
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Accent.copy(alpha = 0.22f) else SurfaceSoft)
+                                .border(1.dp, if (selected) Accent.copy(alpha = 0.55f) else Line, RoundedCornerShape(12.dp))
+                                .clickable { onThemeModeChange(key) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, color = if (selected) Accent else Mist, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+                Text("پس‌زمینه فرهنگی ایران", color = Faint, fontSize = 12.sp)
+                Text(
+                    "الهام‌گرفته از تخت‌جمشید و نقوش ایرانی — بدون پرچم و بدون نئون",
+                    color = Muted, fontSize = 11.sp
+                )
+                listOf(
+                    "AUTO" to "تعویض خودکار",
+                    "PERSEPOLIS" to "تخت‌جمشید",
+                    "ISFAHAN" to "نقش جهان اصفهان",
+                    "YAZD" to "بادگیرهای یزد",
+                    "HAFEZIEH" to "حافظیه شیراز",
+                    "PATTERN" to "نقوش هندسی",
+                    "NONE" to "بدون پس‌زمینه"
+                ).forEach { (key, label) ->
+                    val selected = culturalStyle == key
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) Accent.copy(alpha = 0.15f) else Color.Transparent)
+                            .clickable { onCulturalStyleChange(key) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(18.dp)
+                                .border(1.5.dp, if (selected) Accent else Line, CircleShape)
+                                .padding(3.dp)
+                        ) {
+                            if (selected) {
+                                Box(Modifier.fillMaxSize().background(Accent, CircleShape))
+                            }
+                        }
+                        Spacer(Modifier.padding(horizontal = 8.dp))
+                        Text(label, color = Mist, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
 
         GlassCard(Modifier.fillMaxWidth()) {
             Column(

@@ -61,6 +61,9 @@ class ConfigStore(private val context: Context) {
     private val keyExcludedApps = stringPreferencesKey("excluded_apps")
     private val keyWarpReg = stringPreferencesKey("warp_registration")
     private val keyWasConnected = booleanPreferencesKey("was_connected")
+    private val keyThemeMode = stringPreferencesKey("theme_mode")
+    private val keyCulturalStyle = stringPreferencesKey("cultural_style")
+    private val keySplashSeen = booleanPreferencesKey("splash_seen_v1")
 
     /** FinalMask TCP fragmentation for TLS/Reality (anti-DPI). */
     val fragmentEnabled: Flow<Boolean> =
@@ -140,6 +143,30 @@ class ConfigStore(private val context: Context) {
             obj.put(name, System.currentTimeMillis())
             prefs[keyServerHealth] = obj.toString()
         }
+    }
+
+
+    // ---- appearance (v1.1 design) ----
+
+    val themeMode: Flow<String> =
+        context.dataStore.data.map { it[keyThemeMode] ?: "SYSTEM" }
+
+    val culturalStyle: Flow<String> =
+        context.dataStore.data.map { it[keyCulturalStyle] ?: "PERSEPOLIS" }
+
+    val splashSeen: Flow<Boolean> =
+        context.dataStore.data.map { it[keySplashSeen] ?: false }
+
+    suspend fun setThemeMode(mode: String) {
+        context.dataStore.edit { it[keyThemeMode] = mode }
+    }
+
+    suspend fun setCulturalStyle(style: String) {
+        context.dataStore.edit { it[keyCulturalStyle] = style }
+    }
+
+    suspend fun setSplashSeen(seen: Boolean) {
+        context.dataStore.edit { it[keySplashSeen] = seen }
     }
 
     val savedName: Flow<String> = context.dataStore.data.map { it[keyName] ?: "" }

@@ -96,10 +96,15 @@ object XrayConfig {
                 )
             }
             if (ir.mahvpn.app.data.GeoAssets.geoSiteOk) {
+                // The code is "category-ir", NOT "ir": no standard
+                // geosite.dat ships a bare IR list (verified by parsing
+                // the bundled file, Loyalsoldier's and v2fly's dlc.dat).
+                // Asking the core for a missing code fails the whole
+                // config with a misleading "EOF" error.
                 rules.put(
                     JSONObject()
                         .put("type", "field")
-                        .put("domain", JSONArray().put("geosite:ir"))
+                        .put("domain", JSONArray().put("geosite:category-ir"))
                         .put("outboundTag", "direct")
                 )
             }
@@ -126,6 +131,10 @@ object XrayConfig {
     fun finalizeForConnect(rawJson: String, fragment: Boolean): String {
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return rawJson
 
+        // Sanitize: Xray v26 removed "allowInsecure" and rejects configs
+        // that carry it anywhere (older saved configs, raw imports).
+        sanitize(root)
+
         runCatching {
             val routing = root.optJSONObject("routing")
             val rules = routing?.optJSONArray("rules")
@@ -138,6 +147,16 @@ object XrayConfig {
                     val needsSite = "geosite:" in text
                     if (needsIp && !ir.mahvpn.app.data.GeoAssets.geoIpOk) continue
                     if (needsSite && !ir.mahvpn.app.data.GeoAssets.geoSiteOk) continue
+                    // Heal configs saved by <= v1.2: geosite:ir does not
+                    // exist in any geosite.dat; category-ir does.
+                    for (field in listOf("domain", "ip")) {
+                        val arr = rule.optJSONArray(field) ?: continue
+                        for (j in 0 until arr.length()) {
+                            if (arr.optString(j) == "geosite:ir") {
+                                arr.put(j, "geosite:category-ir")
+                            }
+                        }
+                    }
                     kept.put(rule)
                 }
                 routing.put("rules", kept)
@@ -175,6 +194,24 @@ object XrayConfig {
             }
         }
         return root.toString()
+    }
+
+    /** Recursively removes keys the current core no longer accepts. */
+    private fun sanitize(node: Any) {
+        when (node) {
+            is JSONObject -> {
+                node.remove("allowInsecure")
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    runCatching { sanitize(node.get(keys.next())) }
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    runCatching { sanitize(node.get(i)) }
+                }
+            }
+        }
     }
 
     fun prepare(rawJson: String): String = prepare(JSONObject(rawJson)).toString()

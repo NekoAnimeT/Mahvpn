@@ -43,6 +43,20 @@ class MahVpnService : VpnService() {
     private var lastConfig: String = ""
     private var recovering = false
 
+    /**
+     * Set synchronously the moment the USER asks to stop (pause /
+     * disconnect / revoke), before any teardown. The watchdog must never
+     * resurrect a session the user ended — in v1.2.0 it could race the
+     * teardown and reconnect, which looked like "the VPN won't turn off".
+     */
+    @Volatile
+    private var userStop = false
+
+    /** Incremented on every connect and every stop; stats loops capture
+     *  their generation and go silent once it no longer matches. */
+    @Volatile
+    private var sessionGen = 0
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CONNECT -> {
@@ -79,6 +93,8 @@ class MahVpnService : VpnService() {
     private fun connect(name: String, configJson: String) {
         lastName = name
         lastConfig = configJson
+        userStop = false
+        val gen = ++sessionGen
         scope.launch {
             try {
                 _connecting.value = true
@@ -122,7 +138,7 @@ class MahVpnService : VpnService() {
                 store.setWasConnected(true)
                 logEvent("tunnel up")
                 startForeground(NOTIFICATION_ID, buildNotification("Connected — $name"))
-                startStatsLoop()
+                startStatsLoop(gen)
                 // Self-diagnostics: split "core cannot reach the server" from
                 // "server reached but the TUN path is broken" so a failure is
                 // visible in the UI instead of a silent dead tunnel.
@@ -167,6 +183,8 @@ class MahVpnService : VpnService() {
 
     /** Pause: tunnel down but the session is remembered; UI offers Resume. */
     private fun pause() {
+        userStop = true
+        sessionGen++
         teardown()
         _paused.value = true
         scope.launch { store.setWasConnected(false) }
@@ -175,6 +193,8 @@ class MahVpnService : VpnService() {
     }
 
     private fun disconnect() {
+        userStop = true
+        sessionGen++
         teardown()
         _paused.value = false
         scope.launch { store.setWasConnected(false) }
@@ -201,7 +221,8 @@ class MahVpnService : VpnService() {
      * block-all config. With auto-reconnect on, retry the real session.
      */
     private fun onUnexpectedDrop() {
-        if (recovering) return
+        // A user-initiated stop is never a "drop".
+        if (userStop || !_connected.value || recovering) return
         recovering = true
         logEvent("core stopped unexpectedly")
         scope.launch {
@@ -269,7 +290,7 @@ class MahVpnService : VpnService() {
 
     /** 1s stats polling: the core reports per-interval deltas; speeds are the
      *  deltas themselves, totals accumulate. Ping every 5s. */
-    private fun startStatsLoop() {
+    private fun startStatsLoop(gen: Int) {
         statsJob?.cancel()
         statsJob = scope.launch(Dispatchers.IO) {
             var totalUp = 0L
@@ -277,6 +298,8 @@ class MahVpnService : VpnService() {
             var tick = 0
             while (isActive) {
                 delay(1000)
+                // A stale loop from an older session goes silent.
+                if (gen != sessionGen || userStop) return@launch
                 // Watchdog: the core stopping on its own is a drop, not a
                 // disconnect — hand it to the kill-switch/reconnect logic.
                 if (!engine.isRunning()) {
@@ -310,11 +333,23 @@ class MahVpnService : VpnService() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val disconnectIntent = android.app.PendingIntent.getService(
+            this,
+            2,
+            disconnectIntent(this),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                android.app.PendingIntent.FLAG_IMMUTABLE
+        )
         return builder
             .setContentTitle("MahVPN")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setOngoing(true)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "قطع اتصال",
+                disconnectIntent
+            )
             .build()
     }
 

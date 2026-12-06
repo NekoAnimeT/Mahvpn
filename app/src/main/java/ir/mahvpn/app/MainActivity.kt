@@ -210,6 +210,7 @@ private fun HomeScreen(
     val autoReconnect by configStore.autoReconnect.collectAsState(initial = false)
     val excludedApps by configStore.excludedApps.collectAsState(initial = emptySet())
     val warpRegJson by configStore.warpRegistration.collectAsState(initial = "")
+    val serverHealth by configStore.serverHealth.collectAsState(initial = emptyMap())
     val savedName by configStore.savedName.collectAsState(initial = "")
     val savedJson by configStore.savedText.collectAsState(initial = "")
     val servers by configStore.servers.collectAsState(initial = emptyList())
@@ -327,6 +328,66 @@ private fun HomeScreen(
         if (pingsDone) emptyList() else servers.filter { it.json !in pings }
     val visibleServers = aliveServers + pendingServers
 
+    // WARP connects through a personal device registration: create it
+    // automatically on first use (key never leaves the phone, edge pins
+    // captured on-device), then connect with the personalized config.
+    var preparingWarp by remember { mutableStateOf(false) }
+    fun connectSelected() {
+        if (savedJson == warpServer.json && warpRegJson.isBlank() && !preparingWarp) {
+            preparingWarp = true
+            scope.launch {
+                val reg = ir.mahvpn.app.data.WarpRegistrar.register()
+                preparingWarp = false
+                if (reg != null) {
+                    configStore.setWarpRegistration(
+                        WarpProfile.registrationToJson(reg)
+                    )
+                    val personal = WarpProfile.asSavedConfig(reg)
+                    configStore.save(personal.name, personal.json)
+                    onConnect(personal.name, personal.json)
+                } else {
+                    onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson)
+                }
+            }
+        } else {
+            onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson)
+        }
+    }
+
+    // Mark a server healthy once it provably carried traffic (real exit
+    // IP seen through it) — shown as a badge in the server list.
+    LaunchedEffect(stats.publicIp, connected) {
+        if (connected && stats.publicIp != null && savedName.isNotBlank()) {
+            configStore.markServerOk(savedName)
+        }
+    }
+
+    // Auto-fallback: a failed connection automatically tries the next
+    // fastest alive server (max 3 attempts), instead of a dead end.
+    val triedJsons = remember { mutableStateListOf<String>() }
+    var fallbackNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(connecting) {
+        if (!connecting && !connected && lastError != null && savedJson.isNotBlank()) {
+            if (savedJson !in triedJsons) triedJsons.add(savedJson)
+            if (triedJsons.size <= 3) {
+                val next = aliveServers.firstOrNull { it.json !in triedJsons }
+                if (next != null) {
+                    fallbackNotice = "سرور پاسخ نداد؛ تلاش با سرور بعدی…"
+                    configStore.save(next.name, next.json)
+                    onConnect(next.name, next.json)
+                } else if (triedJsons.size > 1) {
+                    fallbackNotice = "چند سرور امتحان شد؛ هیچ‌کدام پاسخ ندادند"
+                }
+            }
+        }
+    }
+    LaunchedEffect(connected) {
+        if (connected) {
+            triedJsons.clear()
+            fallbackNotice = null
+        }
+    }
+
     Box(
         Modifier.fillMaxSize().background(Ink)
     ) {
@@ -352,25 +413,26 @@ private fun HomeScreen(
                     when (current) {
                         Tab.Home -> HomeTab(
                             connected = connected,
-                            connecting = connecting,
-                            phase = phase,
+                            connecting = connecting || preparingWarp,
+                            phase = if (preparingWarp) {
+                                "در حال ساخت رجیستریشن WARP"
+                            } else {
+                                phase
+                            },
                             speedHistory = speedHistory,
                             paused = paused,
                             stats = stats,
                             connectedSince = connectedSince,
                             configName = savedName,
                             diag = diag,
+                            notice = fallbackNotice,
                             canConnect = savedJson.isNotBlank(),
                             lastError = lastError,
                             onToggle = {
                                 when {
                                     connected -> onDisconnect()
-                                    paused -> onConnect(
-                                        savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson
-                                    )
-                                    savedJson.isNotBlank() -> onConnect(
-                                        savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson
-                                    )
+                                    paused -> connectSelected()
+                                    savedJson.isNotBlank() -> connectSelected()
                                 }
                             },
                             onPause = onPause,
@@ -387,8 +449,11 @@ private fun HomeScreen(
                             fetching = fetching,
                             fetchError = fetchError,
                             lastUpdate = lastUpdate,
+                            serverHealth = serverHealth,
                             onRefresh = { refresh() },
                             onSelect = { server ->
+                                triedJsons.clear()
+                                fallbackNotice = null
                                 scope.launch { configStore.save(server.name, server.json) }
                                 tab = Tab.Home
                             }
@@ -453,6 +518,7 @@ private fun HomeTab(
     connectedSince: Long,
     configName: String,
     diag: String?,
+    notice: String?,
     canConnect: Boolean,
     lastError: String?,
     onToggle: () -> Unit,
@@ -584,6 +650,25 @@ private fun HomeTab(
                 fontSize = 12.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (!connected && !connecting) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.border(1.dp, Line, RoundedCornerShape(50))
+                            .clickable { onToggle() }
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                    ) {
+                        Text("تلاش دوباره", color = Mist, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        if (!connected && notice != null) {
+            Text(
+                notice, color = Faint, fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         // connection self-test verdict (server reachability + exit path)
@@ -710,6 +795,7 @@ private fun ServersTab(
     fetching: Boolean,
     fetchError: String?,
     lastUpdate: String,
+    serverHealth: Map<String, Long>,
     onRefresh: () -> Unit,
     onSelect: (SavedConfig) -> Unit
 ) {
@@ -754,6 +840,7 @@ private fun ServersTab(
             selected = pinnedServer.json == savedJson,
             ping = pings[pinnedServer.json],
             geo = null,
+            lastOk = serverHealth[pinnedServer.name],
             onClick = { onSelect(pinnedServer) }
         )
         Text(
@@ -826,11 +913,23 @@ private fun ServersTab(
                     selected = server.json == savedJson,
                     ping = pings[server.json],
                     geo = geos[server.host],
+                    lastOk = serverHealth[server.name],
                     onClick = { onSelect(server) }
                 )
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** "۲ ساعت پیش"-style relative time in Persian. */
+private fun relativeFa(epochMs: Long): String {
+    val diffMin = (System.currentTimeMillis() - epochMs) / 60_000
+    return when {
+        diffMin < 1 -> "همین حالا"
+        diffMin < 60 -> "$diffMin دقیقه پیش"
+        diffMin < 60 * 24 -> "${diffMin / 60} ساعت پیش"
+        else -> "${diffMin / (60 * 24)} روز پیش"
     }
 }
 
@@ -840,6 +939,7 @@ private fun ServerCard(
     selected: Boolean,
     ping: Long?,
     geo: GeoInfo?,
+    lastOk: Long? = null,
     onClick: () -> Unit
 ) {
     val flag = extractCountryCode(server.name) ?: geo?.flag ?: ""
@@ -883,6 +983,12 @@ private fun ServerCard(
                     "${server.protocol} · ${server.host}",
                     color = Faint, fontSize = 11.5.sp, maxLines = 1
                 )
+                if (lastOk != null) {
+                    Text(
+                        "آخرین اتصال موفق: ${relativeFa(lastOk)}",
+                        color = Teal, fontSize = 10.5.sp, maxLines = 1
+                    )
+                }
             }
             PingBadge(ping)
             if (selected) {
@@ -1094,9 +1200,9 @@ private fun SettingsTab(
                 )
                 Text(
                     if (hasPersonalWarp) {
-                        "دستگاه شما رجیستریشن شخصی دارد و کلید سرور کلادفلر هم روی همین دستگاه پین شده است."
+                        "دستگاه شما رجیستریشن شخصی دارد و کلید و هش سرتیفیکیت سرور کلادفلر هم روی همین دستگاه پین شده است."
                     } else {
-                        "برای «اتصال داخلی» یک رجیستریشن اختصاصی روی همین گوشی بسازید؛ کلید خصوصی هرگز از گوشی خارج نمی‌شود و کلید سرور کلادفلر هم پین می‌شود."
+                        "رجیستریشن اختصاصی در اولین اتصال به «اتصال داخلی» خودکار روی همین گوشی ساخته می‌شود؛ کلید خصوصی هرگز از گوشی خارج نمی‌شود. از اینجا هم می‌توانید زودتر بسازیدش."
                     },
                     color = Faint, fontSize = 12.5.sp
                 )
@@ -1236,7 +1342,7 @@ private fun SettingsTab(
                 }
                 ActionRow("کپی گزارش عیب‌یابی") {
                     val report = buildString {
-                        appendLine("MahVPN 1.2.0")
+                        appendLine("MahVPN 1.3.0")
                         appendLine(
                             "geoip=${ir.mahvpn.app.data.GeoAssets.geoIpOk} " +
                                 "geosite=${ir.mahvpn.app.data.GeoAssets.geoSiteOk}"
@@ -1250,7 +1356,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "نسخه ۱.۲.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۱.۳.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))

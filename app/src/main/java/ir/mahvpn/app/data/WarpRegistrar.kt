@@ -84,12 +84,13 @@ object WarpRegistrar {
             request("PATCH", "$API/$id", patchBody, token) ?: return@runCatching null
 
             // 3) best effort: pin material from the edge itself
-            val edgeKey = fetchEdgePublicKey()
+            val (edgeKey, edgeCertHash) = fetchEdgePinMaterial()
             WarpRegistration(
                 privateKeyB64 = privateKeyB64,
                 addressV4 = "$v4/32",
                 addressV6 = if (v6.isBlank()) "" else "$v6/128",
-                edgePublicKeyB64 = edgeKey
+                edgePublicKeyB64 = edgeKey,
+                edgeCertSha256Hex = edgeCertHash
             )
         }.getOrNull()
     }
@@ -114,29 +115,42 @@ object WarpRegistrar {
         JSONObject(conn.inputStream.bufferedReader().readText())
     }.getOrNull()
 
-    /** Reads the MASQUE edge's SPKI (base64 DER) from its TLS certificate. */
-    private fun fetchEdgePublicKey(): String? = runCatching {
+    /**
+     * Reads the MASQUE edge's pin material from its TLS certificate:
+     * (SPKI as base64 DER, certificate SHA-256 as lowercase hex).
+     */
+    private fun fetchEdgePinMaterial(): Pair<String?, String?> {
         var chain: Array<out X509Certificate>? = null
-        val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(c: Array<out X509Certificate>?, a: String?) {}
-            override fun checkServerTrusted(c: Array<out X509Certificate>?, a: String?) {
-                chain = c
+        val result = runCatching {
+            val trustManager = object : X509TrustManager {
+                override fun checkClientTrusted(c: Array<out X509Certificate>?, a: String?) {}
+                override fun checkServerTrusted(c: Array<out X509Certificate>?, a: String?) {
+                    chain = c
+                }
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             }
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf(trustManager), SecureRandom())
+            }
+            val socket = sslContext.socketFactory.createSocket() as SSLSocket
+            socket.connect(InetSocketAddress(EDGE_HOST, 443), 10000)
+            socket.soTimeout = 10000
+            socket.sslParameters = socket.sslParameters.apply {
+                serverNames = listOf(SNIHostName(EDGE_SNI))
+            }
+            socket.startHandshake()
+            socket.close()
         }
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf(trustManager), SecureRandom())
-        }
-        val socket = sslContext.socketFactory.createSocket() as SSLSocket
-        socket.connect(InetSocketAddress(EDGE_HOST, 443), 10000)
-        socket.soTimeout = 10000
-        socket.sslParameters = socket.sslParameters.apply {
-            serverNames = listOf(SNIHostName(EDGE_SNI))
-        }
-        socket.startHandshake()
-        socket.close()
-        chain?.firstOrNull()?.publicKey?.encoded?.let {
+        if (result.isFailure) return null to null
+        val leaf = chain?.firstOrNull() ?: return null to null
+        val spki = leaf.publicKey?.encoded?.let {
             Base64.encodeToString(it, Base64.NO_WRAP)
         }
-    }.getOrNull()
+        val hash = runCatching {
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(leaf.encoded)
+                .joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+        return spki to hash
+    }
 }

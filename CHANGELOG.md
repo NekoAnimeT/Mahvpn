@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.3.0 — 2026-12-06
+
+- **The geosite rule was the bug all along**: `geosite:ir` does not
+  exist in any standard geosite.dat (verified by parsing the bundled
+  file, Loyalsoldier's and v2fly's — the loader's "EOF" meant "code not
+  found"). The Iran rule now uses `geosite:category-ir`, and connect-time
+  finalization rewrites the bad code in older saved configs.
+- **allowInsecure is gone**: Xray v26 removed the field and rejects any
+  config carrying it. The parser no longer emits it, a connect-time
+  sanitizer strips it from saved/imported configs, and WARP pins the
+  edge certificate with `pinnedPeerCertSha256` instead.
+- **WARP auto-registration**: first connect to the built-in MASQUE entry
+  creates a personal device registration on the phone (key never leaves
+  the device; edge SPKI + cert hash pinned).
+- **"VPN won't turn off" fixed**: a synchronous user-stop flag plus a
+  session generation counter keep the watchdog from resurrecting
+  sessions the user ended. The notification gains a Disconnect action.
+- **Auto-fallback**: a failed connection automatically tries the next
+  fastest alive server (up to 3 attempts) with an on-screen notice.
+- **Server health badges**: servers show their last proven-good
+  connection time ("آخرین اتصال موفق").
+- **Retry button** next to connection errors on the Home screen.
+
 ## 1.2.0 — 2026-12-06
 
 - **Geo databases, fixed for good**: geoip/geosite are now extracted

@@ -209,9 +209,12 @@ object ShareLinkParser {
         stream.put("security", security)
 
         if (security == "tls") {
+            // NOTE: never emit "allowInsecure" — Xray v26 removed the
+            // field entirely and rejects any config that carries it.
+            // Links asking for insecure mode simply get standard
+            // verification (their certs are publicly valid in practice).
             val tls = JSONObject()
                 .put("serverName", params["sni"] ?: params["host"] ?: host)
-                .put("allowInsecure", (params["allowInsecure"] ?: params["insecure"]) == "1")
             params["fp"]?.let { tls.put("fingerprint", it) }
             params["alpn"]?.let { tls.put("alpn", org.json.JSONArray(it.split(","))) }
             stream.put("tlsSettings", tls)

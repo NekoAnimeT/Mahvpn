@@ -112,6 +112,36 @@ class ConfigStore(private val context: Context) {
         context.dataStore.edit { it[keyWasConnected] = value }
     }
 
+    // ---- per-server health (v1.3) ----
+
+    private val keyServerHealth = stringPreferencesKey("server_health")
+
+    /** Server name -> epoch ms of its last proven-good connection
+     *  (connected AND a real exit IP was seen through it). */
+    val serverHealth: Flow<Map<String, Long>> = context.dataStore.data.map {
+        runCatching {
+            val obj = JSONObject(it[keyServerHealth] ?: "{}")
+            val map = mutableMapOf<String, Long>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optLong(k)
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun markServerOk(name: String) {
+        if (name.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val obj = runCatching {
+                JSONObject(prefs[keyServerHealth] ?: "{}")
+            }.getOrDefault(JSONObject())
+            obj.put(name, System.currentTimeMillis())
+            prefs[keyServerHealth] = obj.toString()
+        }
+    }
+
     val savedName: Flow<String> = context.dataStore.data.map { it[keyName] ?: "" }
     val savedText: Flow<String> = context.dataStore.data.map { it[keyText] ?: "" }
 

@@ -18,15 +18,15 @@ import org.json.JSONObject
  * if it is ever rate-limited, the app can move to per-device
  * registration without changing this profile's shape.
  *
- * Note on verification: the shared fallback registration uses
- * `allowInsecure`, because the MASQUE edge uses a self-signed certificate
- * whose public key could not be pinned from our build environment; with
- * allowInsecure on, Xray skips the endpoint-key pin (see
- * transport/internet/masque/warp.go in Xray-core: "if
- * tlsConfig.InsecureSkipVerify == true { return nil }"). A personal
- * registration created in Settings (WarpRegistrar) reads the edge's real
- * public key from the endpoint itself and pins it — no tradeoff there.
- * Device-key authentication (mTLS) applies in both cases.
+ * Note on verification: Xray v26 removed `allowInsecure` entirely, so
+ * the shared fallback profile carries no pin and its TLS handshake
+ * cannot verify the edge's self-signed certificate — it exists only as
+ * a placeholder. Real use goes through a personal registration
+ * (auto-created on first connect, or from Settings): WarpRegistrar
+ * reads the edge's public key AND certificate SHA-256 from the endpoint
+ * itself, and the profile pins both (warp publicKey +
+ * pinnedPeerCertSha256). Device-key authentication (mTLS) always
+ * applies.
  */
 /** A WARP device registration: created by WarpRegistrar on-device, or
  *  the shared built-in one when the user has not registered yet. */
@@ -34,7 +34,11 @@ data class WarpRegistration(
     val privateKeyB64: String,
     val addressV4: String,
     val addressV6: String,
-    val edgePublicKeyB64: String?
+    val edgePublicKeyB64: String?,
+    /** Hex SHA-256 of the MASQUE edge's certificate, for
+     *  tlsSettings.pinnedPeerCertSha256 (Xray v26's allowInsecure
+     *  replacement). Null for registrations made before v1.3. */
+    val edgeCertSha256Hex: String? = null
 )
 
 object WarpProfile {
@@ -58,7 +62,8 @@ object WarpProfile {
             privateKeyB64 = obj.getString("privateKey"),
             addressV4 = obj.getString("addressV4"),
             addressV6 = obj.optString("addressV6"),
-            edgePublicKeyB64 = obj.optString("edgePublicKey").ifBlank { null }
+            edgePublicKeyB64 = obj.optString("edgePublicKey").ifBlank { null },
+            edgeCertSha256Hex = obj.optString("edgeCertSha256").ifBlank { null }
         )
     }.getOrNull()
 
@@ -67,6 +72,7 @@ object WarpProfile {
         .put("addressV4", reg.addressV4)
         .put("addressV6", reg.addressV6)
         .put("edgePublicKey", reg.edgePublicKeyB64 ?: "")
+        .put("edgeCertSha256", reg.edgeCertSha256Hex ?: "")
         .toString()
 
     /** The WARP/MASQUE entry shown pinned at the top of the server list. */
@@ -81,11 +87,13 @@ object WarpProfile {
             .put("serverName", "consumer-masque.cloudflareclient.com")
             .put("alpn", JSONArray().put("h2"))
         if (reg.edgePublicKeyB64 != null) {
-            // Pin the real edge key (read from the edge by WarpRegistrar):
-            // full verification, no insecure fallback.
+            // Pin the real edge key (read from the edge by WarpRegistrar).
             warp.put("publicKey", reg.edgePublicKeyB64)
-        } else {
-            tls.put("allowInsecure", true)
+        }
+        if (reg.edgeCertSha256Hex != null) {
+            // Xray v26 removed allowInsecure; the cert-hash pin is its
+            // replacement and overrides normal chain validation.
+            tls.put("pinnedPeerCertSha256", reg.edgeCertSha256Hex)
         }
         val stream = JSONObject()
             .put("network", "masque")

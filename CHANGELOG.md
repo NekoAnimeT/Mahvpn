@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.0 — Protocol modes rework
+
+### Modes
+- Modes are now: General · MASQUE · Lantern · Serverless-for-Iran · MITM-DomainFronting (Psiphon and the old fragment "Mask" mode removed)
+- Lantern uses its own feed of ss/hysteria2 links; hysteria2 share links are now parsed
+- Serverless and MITM are full-config JSON feeds (fragA / fragB / oob variants); selecting either shows a warning (no Telegram or sanction-blocked sites, no ping tests, fragA = Irancell, oob = Hamrah Aval; MITM is browser-only on Android and needs a certificate for full effect) and their configs are never ping-tested or filtered
+- MASQUE config no longer appears in the server list; in MASQUE mode it is the connection itself, and creating the personal MASQUE account shows the user a notice
+
+### Fixes & cleanup
+- Server ping is now measured through the Xray core (TCP fallback)
+- Fragment is off by default and never switched on automatically (one-time reset for existing installs)
+- Connected Home shows the exit location's flag, city and country
+- Removed: cultural background picker, manual config add in Settings, and all references to other VPN apps
+- DESIGN.md synced with the v2 palette
+
+## 2.0.1 — Protocols scaffold
+
+- Protocol modes screen (General / Mask / Psiphon / Lantern placeholders)
+- HomeScreen split out of MainActivity; manifest queries for the split-tunnel app list; usesCleartextTraffic=false
+
 ## 2.0.0-alpha — Foundation
 
 ### Core & system

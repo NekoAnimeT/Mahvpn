@@ -43,8 +43,10 @@ import ir.mahvpn.app.model.ProtocolMode
 fun ProtocolsScreen(
     selected: ProtocolMode,
     onSelect: (ProtocolMode) -> Unit,
-    psiphonReady: Boolean = false,
-    lanternReady: Boolean = false,
+    hasWarpRegistration: Boolean = false,
+    warpRegistering: Boolean = false,
+    warpMessage: String? = null,
+    onCreateWarpRegistration: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -61,7 +63,7 @@ fun ProtocolsScreen(
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            "هر روش برای شرایط شبکهٔ متفاوت طراحی شده است. عمومی و ماسک همین الان روی هستهٔ Xray کار می‌کنند.",
+            "هر روش برای شرایط شبکهٔ متفاوت طراحی شده است؛ همه روی هستهٔ Xray اجرا می‌شوند.",
             fontSize = 12.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -74,32 +76,86 @@ fun ProtocolsScreen(
             onClick = { onSelect(ProtocolMode.GENERAL) }
         )
         ProtocolCard(
-            mode = ProtocolMode.MASK,
+            mode = ProtocolMode.MASQUE,
             icon = Icons.Rounded.Layers,
-            selected = selected == ProtocolMode.MASK,
-            badge = "ضد فیلتر",
-            onClick = { onSelect(ProtocolMode.MASK) }
+            selected = selected == ProtocolMode.MASQUE,
+            badge = "WARP",
+            onClick = { onSelect(ProtocolMode.MASQUE) }
         )
-        ProtocolCard(
-            mode = ProtocolMode.PSIPHON,
-            icon = Icons.Rounded.TravelExplore,
-            selected = selected == ProtocolMode.PSIPHON,
-            badge = if (psiphonReady) "آماده" else "نیاز به هسته",
-            enabled = true,
-            onClick = { onSelect(ProtocolMode.PSIPHON) }
-        )
+        if (selected == ProtocolMode.MASQUE) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    if (hasWarpRegistration) {
+                        "حساب شخصی ماسک روی این دستگاه ساخته شده و اتصال با همان انجام می‌شود."
+                    } else {
+                        "برای اتصال ماسک، یک حساب شخصی روی همین دستگاه ساخته می‌شود؛ کلید خصوصی هرگز از گوشی خارج نمی‌شود."
+                    },
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                warpMessage?.let {
+                    Text(
+                        it,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (!hasWarpRegistration) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable(enabled = !warpRegistering) { onCreateWarpRegistration() }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Text(
+                            if (warpRegistering) "در حال ساخت…" else "ساخت حساب شخصی ماسک",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
         ProtocolCard(
             mode = ProtocolMode.LANTERN,
             icon = Icons.Rounded.Hub,
             selected = selected == ProtocolMode.LANTERN,
-            badge = if (lanternReady) "آماده" else "نیاز به هسته",
-            enabled = true,
+            badge = "فعال",
             onClick = { onSelect(ProtocolMode.LANTERN) }
+        )
+        ProtocolCard(
+            mode = ProtocolMode.SERVERLESS,
+            icon = Icons.Rounded.TravelExplore,
+            selected = selected == ProtocolMode.SERVERLESS,
+            badge = "بدون سرور",
+            onClick = { onSelect(ProtocolMode.SERVERLESS) }
+        )
+        ProtocolCard(
+            mode = ProtocolMode.MITM,
+            icon = Icons.Rounded.Shield,
+            selected = selected == ProtocolMode.MITM,
+            badge = "مرورگر",
+            onClick = { onSelect(ProtocolMode.MITM) }
         )
 
         Spacer(Modifier.height(8.dp))
         Text(
-            "سایفون و لنترن مثل MSN-GUARD هستهٔ جدا دارند (نه Xray). با افزودن AAR مربوط در app/libs فعال می‌شوند.",
+            "سرورلس و MITM کانفیگ‌های کامل و آماده‌اند؛ از آن‌ها تست پینگ گرفته نمی‌شود، چون نتیجهٔ تست ربطی به کارکردنشان ندارد.",
             fontSize = 11.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -5,15 +5,16 @@ Ultra-modern, calm, luxurious. The interface should feel expensive and trustwort
 without ever shouting. No neon, no cyberpunk, no electronic glow effects.
 
 ## Color Tokens
-| Token        | Hex       | Usage                          |
-|--------------|-----------|--------------------------------|
-| Ink          | #0C0E11   | App background                 |
-| SurfaceCard  | #161A1F   | Elevated cards                 |
-| SurfaceSoft  | #1E242B   | Secondary raised / selected    |
-| Accent       | #7A9E8E   | Primary actions, connected     |
-| Mist         | #E8ECF0   | Primary text                   |
-| Faint        | #8B95A1   | Secondary text                 |
-| Line         | #2A313A   | Borders                        |
+
+Iranian dual theme (v2): light limestone/marble and dark lapis night.
+These mirror `ui/theme/Theme.kt`, the source of truth.
+
+| Token        | Dark      | Light     | Usage                          |
+|--------------|-----------|-----------|--------------------------------|
+| Background   | #12151C   | #F7F4EF   | App background (lapis/limestone) |
+| Surface      | #1B202B   | #FFFFFF   | Elevated cards                 |
+| Primary      | #2DD4BF   | #0F766E   | Primary actions, connected (turquoise) |
+| Secondary    | #D97706   | #B45309   | Accents (gold/terracotta)     |
 
 ## Motion
 - Prefer spring animations for interactive feedback

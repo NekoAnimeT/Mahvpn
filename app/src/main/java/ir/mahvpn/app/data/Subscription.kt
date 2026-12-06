@@ -23,6 +23,14 @@ object SubscriptionFetcher {
             conn.setRequestProperty("User-Agent", "MahVPN/1.0 Android")
             val body = conn.inputStream.bufferedReader().readText()
 
+            // Full-config feeds (Serverless-for-Iran / MITM-DomainFronting)
+            // publish a JSON array of complete Xray configs instead of
+            // share links. Each element becomes one selectable "server"
+            // whose config runs as-is (its own routing included).
+            if (body.trimStart().startsWith("[")) {
+                return@runCatching parseFullConfigArray(body)
+            }
+
             val text = if (body.contains("://")) body else decodeWholeBody(body)
             text.lineSequence()
                 .map { it.trim() }
@@ -34,6 +42,26 @@ object SubscriptionFetcher {
                 .toList()
         }
     }
+
+    private fun parseFullConfigArray(body: String): List<SavedConfig> = runCatching {
+        val arr = org.json.JSONArray(body)
+        val out = mutableListOf<SavedConfig>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (!obj.has("outbounds")) continue
+            val remarks = obj.optString("remarks").ifBlank { "کانفیگ ${i + 1}" }
+            out.add(
+                SavedConfig(
+                    name = remarks,
+                    json = ir.mahvpn.app.config.XrayConfig.prepare(obj.toString()),
+                    host = "",
+                    port = 0,
+                    protocol = "JSON"
+                )
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
 
     private fun decodeWholeBody(body: String): String = runCatching {
         val cleaned = body.filter { !it.isWhitespace() }

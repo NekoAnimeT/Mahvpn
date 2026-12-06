@@ -22,6 +22,14 @@ interface XrayEngine {
     fun measureDelay(url: String): Long
 
     /**
+     * Real delay test of an arbitrary config: spin up a throwaway core
+     * instance with the config's outbounds (inbounds stripped, so no
+     * port clashes and no TUN is needed) and measure [url] through it.
+     * Returns -1 on any failure.
+     */
+    fun measureConfigDelay(configJson: String, url: String): Long
+
+    /**
      * Traffic through the main outbound since the previous call, as
      * (uplinkBytes, downlinkBytes). The core resets its counters on every
      * query, so callers accumulate the deltas into session totals.
@@ -30,10 +38,9 @@ interface XrayEngine {
 }
 
 /**
- * Binding to AndroidLibXrayLite (libXray.aar in app/libs), the same library
- * v2rayNG uses — verified against the v26.12.2 AAR and v2rayNG's own usage.
- * If a future AAR release changes a signature, this is the only file that
- * needs to change.
+ * Binding to AndroidLibXrayLite (libXray.aar in app/libs), verified
+ * against the v26.12.2 AAR. If a future AAR release changes a signature,
+ * this is the only file that needs to change.
  */
 class LibXrayEngine(
     private val context: Context,
@@ -65,6 +72,28 @@ class LibXrayEngine(
 
     override fun measureDelay(url: String): Long =
         runCatching { controller?.measureDelay(url) ?: -1L }.getOrDefault(-1L)
+
+    override fun measureConfigDelay(configJson: String, url: String): Long {
+        initEnvOnce()
+        return runCatching {
+            val probe = runCatching {
+                val root = org.json.JSONObject(configJson)
+                root.remove("inbounds")
+                root.toString()
+            }.getOrDefault(configJson)
+            val c = Libv2ray.newCoreController(object : CoreCallbackHandler {
+                override fun startup(): Long = 0
+                override fun shutdown(): Long = 0
+                override fun onEmitStatus(code: Long, msg: String?): Long = 0
+            })
+            try {
+                c.startLoop(probe, -1)
+                c.measureDelay(url)
+            } finally {
+                runCatching { c.stopLoop() }
+            }
+        }.getOrDefault(-1L)
+    }
 
     override fun pollTrafficDelta(): Pair<Long, Long> {
         val payload = runCatching { controller?.queryAllOutboundTrafficStats() }
@@ -99,10 +128,10 @@ class LibXrayEngine(
     }
 
     /**
-     * The Xray core requires its XUDP base key to be exactly 32 bytes.
-     * Same recipe v2rayNG uses: the ANDROID_ID bytes zero-padded to 32,
-     * base64url-encoded without padding. Passing the raw ANDROID_ID makes
-     * core init fail with "xray.xudp.basekey: invalid value".
+     * The Xray core requires its XUDP base key to be exactly 32 bytes:
+     * the ANDROID_ID bytes zero-padded to 32, base64url-encoded without
+     * padding. Passing the raw ANDROID_ID makes core init fail with
+     * "xray.xudp.basekey: invalid value".
      */
     private fun xudpBaseKey(): String {
         val rawId = runCatching {

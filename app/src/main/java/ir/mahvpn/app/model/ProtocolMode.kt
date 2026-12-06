@@ -1,16 +1,20 @@
 package ir.mahvpn.app.model
 
 /**
- * Connection method selected by the user.
+ * Connection method selected by the user. Every mode runs on the same
+ * Xray core; the modes differ in where their configs come from:
  *
- * GENERAL  — own subscription / Xray share links (vmess, vless, trojan, ss)
- * MASK     — same Xray path with anti-DPI Fragment (FinalMask-style) forced on
- * PSIPHON  — Psiphon tunnel-core (separate native engine; UI ready, core optional)
- * LANTERN  — Lantern / flashlight-style circumvention (separate engine; UI ready)
+ * GENERAL    — the built-in subscription of share links (vless/vmess/…)
+ * MASQUE     — Cloudflare WARP over MASQUE with a personal registration
+ * LANTERN    — a small public feed of ss/hysteria2 links
+ * SERVERLESS — "Serverless for Iran": full serverless Xray configs
+ * MITM       — "MITM-DomainFronting": full domain-fronting Xray configs
  *
- * Psiphon and Lantern are NOT Xray protocols. Full native integration needs
- * their AAR/SO binaries (like MSN-GUARD). Until those libs are dropped in
- * app/libs/, selecting them shows a clear status and does not fake a tunnel.
+ * SERVERLESS and MITM configs are complete configs with their own
+ * routing; per the projects' own notes they must NOT be ping-tested
+ * (test results say nothing about whether they work), they cannot open
+ * Telegram or sanction-blocked sites, and the user is shown a warning
+ * when picking them.
  */
 enum class ProtocolMode(
     val id: String,
@@ -20,23 +24,32 @@ enum class ProtocolMode(
     GENERAL(
         "GENERAL",
         "عمومی",
-        "اشتراک و لینک‌های VLESS / VMess / Trojan / SS"
+        "اشتراک داخلی سرورها با انتخاب خودکار سریع‌ترین"
     ),
-    MASK(
-        "MASK",
+    MASQUE(
+        "MASQUE",
         "ماسک",
-        "همان Xray با تکه‌تکه TLS برای عبور از فیلتر"
-    ),
-    PSIPHON(
-        "PSIPHON",
-        "سایفون",
-        "تونل مقاوم Psiphon با انتخاب خودکار مسیر"
+        "اتصال WARP کلادفلر با پروتکل MASQUE و حساب شخصی"
     ),
     LANTERN(
         "LANTERN",
         "لنترن",
-        "مسیرهای مقاوم Lantern برای شبکه‌های سخت"
+        "فید سبک کانفیگ‌های آماده برای شبکه‌های سخت"
+    ),
+    SERVERLESS(
+        "SERVERLESS",
+        "سرورلس ایران",
+        "دسترسی مستقیم و بدون واسطه به وب‌سایت‌ها"
+    ),
+    MITM(
+        "MITM",
+        "دامنه‌پوشانی MITM",
+        "کامل‌تر از سرورلس؛ روی اندروید فقط در مرورگرها"
     );
+
+    /** Full-config feeds whose servers are never ping-tested or filtered. */
+    val isFullConfigFeed: Boolean
+        get() = this == SERVERLESS || this == MITM
 
     companion object {
         fun fromId(id: String?): ProtocolMode =

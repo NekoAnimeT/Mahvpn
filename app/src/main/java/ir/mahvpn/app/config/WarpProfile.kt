@@ -7,7 +7,7 @@ import org.json.JSONObject
 /**
  * Built-in Cloudflare WARP server over the MASQUE protocol (CONNECT-IP,
  * RFC 9484), using the Xray core's native `masque` outbound — the same
- * approach MSN-GUARD and MahsaNG-style clients use for difficult networks:
+ * approach used for difficult networks:
  * the tunnel runs inside HTTPS (HTTP/2 over TCP 443), so it survives
  * networks where UDP is throttled or blocked.
  *

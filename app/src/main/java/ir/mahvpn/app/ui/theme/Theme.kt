@@ -117,10 +117,6 @@ var Mint: Color = Accent
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
-enum class CulturalStyle {
-    AUTO, PERSEPOLIS, ISFAHAN, YAZD, HAFEZIEH, PATTERN, NONE
-}
-
 private val DarkScheme = darkColorScheme(
     primary = DarkTokens.Primary,
     onPrimary = DarkTokens.OnPrimary,

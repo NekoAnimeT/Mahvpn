@@ -55,3 +55,15 @@ fun formatBytes(bytes: Long): String {
 }
 
 fun formatSpeed(bps: Long): String = "${formatBytes(bps)}/s"
+
+/** Regional-indicator flag for an ISO country code ("DE" -> flag). */
+fun countryFlag(code: String): String {
+    val cc = code.trim().uppercase()
+    if (cc.length != 2 || !cc.all { it in 'A'..'Z' }) return ""
+    val base = 0x1F1E6
+    val sb = StringBuilder()
+    for (ch in cc) {
+        sb.appendCodePoint(base + (ch - 'A'))
+    }
+    return sb.toString()
+}

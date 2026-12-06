@@ -14,8 +14,8 @@ data class ParsedConfig(
 )
 
 /**
- * Parses vless://, vmess://, trojan:// and ss:// share links (and raw Xray
- * JSON) into a full config JSON ready for the core.
+ * Parses vless://, vmess://, trojan://, ss:// and hysteria2:// share links
+ * (and raw Xray JSON) into a full config JSON ready for the core.
  */
 object ShareLinkParser {
 
@@ -26,6 +26,8 @@ object ShareLinkParser {
             input.startsWith("vmess://") -> parseVmess(input)
             input.startsWith("trojan://") -> parseTrojan(input)
             input.startsWith("ss://") -> parseShadowsocks(input)
+            input.startsWith("hysteria2://") || input.startsWith("hy2://") ->
+                parseHysteria2(input)
             input.startsWith("{") -> runCatching {
                 ParsedConfig(name = "کانفیگ دستی", configJson = XrayConfig.prepare(input), protocol = "JSON")
             }.getOrNull()
@@ -121,6 +123,46 @@ object ShareLinkParser {
             )))
 
         wrap(outbound, name, host, port, "SS")
+    }.getOrNull()
+
+    // ---------- hysteria2 ----------
+
+    private fun parseHysteria2(link: String): ParsedConfig? = runCatching {
+        val body = link.substringAfter("://")
+        val name = body.substringAfter("#", "").urlDecode().ifBlank { "سرور Hysteria2" }
+        val main = body.substringBefore("#")
+        val auth = main.substringBefore("@").urlDecode()
+        val hostPort = main.substringAfter("@").substringBefore("?").substringBefore("/")
+        val host = hostPort.substringBeforeLast(":")
+        val port = hostPort.substringAfterLast(":").toIntOrNull() ?: 443
+        val params = queryParams(main.substringAfter("?", ""))
+        if (host.isBlank() || host == "127.0.0.1") return null
+
+        val outbound = JSONObject()
+            .put("protocol", "hysteria")
+            .put(
+                "settings", JSONObject()
+                    .put("version", 2)
+                    .put("address", host)
+                    .put("port", port)
+            )
+            .put(
+                "streamSettings", JSONObject()
+                    .put("network", "hysteria")
+                    .put("security", "tls")
+                    .put(
+                        "tlsSettings", JSONObject()
+                            .put("serverName", params["sni"] ?: params["peer"] ?: host)
+                            .put("alpn", org.json.JSONArray().put("h3"))
+                    )
+                    .put(
+                        "hysteriaSettings", JSONObject()
+                            .put("version", 2)
+                            .put("auth", auth)
+                    )
+            )
+
+        wrap(outbound, name, host, port, "HY2")
     }.getOrNull()
 
     // ---------- vmess ----------

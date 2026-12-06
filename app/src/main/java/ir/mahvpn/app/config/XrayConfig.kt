@@ -71,8 +71,8 @@ object XrayConfig {
             )
         }
 
-        // Iran-friendly routing (the same idea as MahsaNG's bypass mode):
-        // Iranian and private/LAN destinations go direct, everything else
+        // Iran-friendly routing: Iranian and private/LAN destinations go
+        // direct, everything else
         // through the proxy. Only added when the config brings no routing
         // of its own — and each geo rule is added ONLY when its database
         // is actually usable on this device (see GeoAssets). An optional
@@ -125,8 +125,8 @@ object XrayConfig {
      *  - strip geoip:/geosite: rules whose database is unavailable on this
      *    device (covers configs saved by older versions and raw imported
      *    JSON that carries its own routing);
-     *  - optionally add FinalMask TCP fragmentation (MahsaNG-style
-     *    anti-DPI) to the main outbound's TLS/Reality handshake.
+     *  - optionally add FinalMask TCP fragmentation (anti-DPI) to the
+     *    main outbound's TLS/Reality handshake.
      */
     fun finalizeForConnect(rawJson: String, fragment: Boolean): String {
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return rawJson

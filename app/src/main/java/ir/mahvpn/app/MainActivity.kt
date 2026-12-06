@@ -58,6 +58,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -105,9 +107,7 @@ import ir.mahvpn.app.ui.theme.Ink
 import ir.mahvpn.app.ui.theme.Line
 import ir.mahvpn.app.ui.theme.MahVpnTheme
 import ir.mahvpn.app.ui.theme.ThemeMode
-import ir.mahvpn.app.ui.theme.CulturalStyle
 import ir.mahvpn.app.ui.components.SplashScreen
-import ir.mahvpn.app.ui.components.CulturalBackground
 import ir.mahvpn.app.ui.theme.LocalMahColors
 
 import ir.mahvpn.app.ui.theme.Mist
@@ -167,8 +167,6 @@ class MainActivity : ComponentActivity() {
         configStore = ConfigStore(applicationContext)
         setContent {
             val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
-            val culturalStr by configStore.culturalStyle.collectAsState(initial = "PERSEPOLIS")
-            val protocolModeStr by configStore.protocolMode.collectAsState(initial = "GENERAL")
             var showSplash by remember { mutableStateOf(true) }
 
             val themeMode = when (themeModeStr) {
@@ -176,29 +174,17 @@ class MainActivity : ComponentActivity() {
                 "LIGHT" -> ThemeMode.LIGHT
                 else -> ThemeMode.SYSTEM
             }
-            val cultural = when (culturalStr) {
-                "AUTO" -> CulturalStyle.AUTO
-                "ISFAHAN" -> CulturalStyle.ISFAHAN
-                "YAZD" -> CulturalStyle.YAZD
-                "HAFEZIEH" -> CulturalStyle.HAFEZIEH
-                "PATTERN" -> CulturalStyle.PATTERN
-                "NONE" -> CulturalStyle.NONE
-                else -> CulturalStyle.PERSEPOLIS
-            }
-
             MahVpnTheme(themeMode = themeMode) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     if (showSplash) {
                         SplashScreen(onFinished = { showSplash = false })
                     } else {
-                        CulturalBackground(Modifier.fillMaxSize()) {
-                            HomeScreen(
-                                configStore = configStore,
-                                onConnect = { name, json -> requestConnect(name, json) },
-                                onPause = { startService(MahVpnService.pauseIntent(this@MainActivity)) },
-                                onDisconnect = { startService(MahVpnService.disconnectIntent(this@MainActivity)) }
-                            )
-                        }
+                        HomeScreen(
+                            configStore = configStore,
+                            onConnect = { name, json -> requestConnect(name, json) },
+                            onPause = { startService(MahVpnService.pauseIntent(this@MainActivity)) },
+                            onDisconnect = { startService(MahVpnService.disconnectIntent(this@MainActivity)) }
+                        )
                     }
                 }
             }
@@ -252,32 +238,74 @@ private fun HomeScreen(
     val subUrl by configStore.subUrl.collectAsState(initial = ConfigStore.DEFAULT_SUB_URL)
     val lastUpdate by configStore.lastUpdate.collectAsState(initial = "")
     val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
-    val culturalStr by configStore.culturalStyle.collectAsState(initial = "PERSEPOLIS")
     val protocolModeStr by configStore.protocolMode.collectAsState(initial = "GENERAL")
+    val mode = ProtocolMode.fromId(protocolModeStr)
+    val lanternServers by configStore.lanternServers.collectAsState(initial = emptyList())
+    val serverlessServers by configStore.serverlessServers.collectAsState(initial = emptyList())
+    val mitmServers by configStore.mitmServers.collectAsState(initial = emptyList())
 
     var tab by remember { mutableStateOf(Tab.Home) }
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
-    var importText by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf<String?>(null) }
 
     val pings = remember { mutableStateMapOf<String, Long?>() }
     val geos = remember { mutableStateMapOf<String, GeoInfo>() }
+
+    // Server delay is measured through the Xray core itself (a throwaway
+    // core instance per config), falling back to a plain TCP connect
+    // when the core cannot run (e.g. while a tunnel is already up).
+    val pingEngine = remember { ir.mahvpn.app.vpn.LibXrayEngine(appContext) }
+    suspend fun xrayPing(server: SavedConfig): Long? {
+        if (connected) return tcpPing(server.host, server.port)
+        val d = withContext(Dispatchers.IO) {
+            pingEngine.measureConfigDelay(
+                server.json, "https://www.gstatic.com/generate_204"
+            )
+        }
+        return if (d >= 0) d else tcpPing(server.host, server.port)
+    }
+
+    // The list the user sees depends on the connection mode: each mode
+    // has its own feed. MASQUE has no list — its single target is the
+    // WARP profile (shown on Home, not in the server list).
+    val displayServers: List<SavedConfig> = when (mode) {
+        ProtocolMode.LANTERN -> lanternServers
+        ProtocolMode.SERVERLESS -> serverlessServers
+        ProtocolMode.MITM -> mitmServers
+        ProtocolMode.MASQUE -> emptyList()
+        ProtocolMode.GENERAL -> servers
+    }
 
     fun refresh() {
         if (fetching) return
         fetching = true
         fetchError = null
         scope.launch {
-            // The subscription source is built in; it is not shown in the UI.
-            val url = subUrl.trim().ifBlank { ConfigStore.DEFAULT_SUB_URL }
+            // The subscription sources are built in; they are not shown in the UI.
+            val url = when (mode) {
+                ProtocolMode.LANTERN -> ConfigStore.LANTERN_SUB_URL
+                ProtocolMode.SERVERLESS -> ConfigStore.SERVERLESS_SUB_URL
+                ProtocolMode.MITM -> ConfigStore.MITM_SUB_URL
+                ProtocolMode.MASQUE -> ""
+                ProtocolMode.GENERAL ->
+                    subUrl.trim().ifBlank { ConfigStore.DEFAULT_SUB_URL }
+            }
+            if (url.isBlank()) {
+                fetching = false
+                return@launch
+            }
             SubscriptionFetcher.fetch(url).onSuccess { list ->
                 if (list.isEmpty()) {
-                    fetchError = "سروری از این اشتراک پیدا نشد"
+                    fetchError = "سروری از این منبع پیدا نشد"
                 } else {
                     val label = SimpleDateFormat("HH:mm — dd MMMM", Locale("fa"))
                         .format(Date())
-                    configStore.saveServers(list, label)
+                    when (mode) {
+                        ProtocolMode.LANTERN -> configStore.saveLanternServers(list)
+                        ProtocolMode.SERVERLESS -> configStore.saveServerlessServers(list)
+                        ProtocolMode.MITM -> configStore.saveMitmServers(list)
+                        else -> configStore.saveServers(list, label)
+                    }
                     if (savedJson.isBlank()) {
                         list.firstOrNull()?.let { configStore.save(it.name, it.json) }
                     }
@@ -295,7 +323,13 @@ private fun HomeScreen(
         withContext(Dispatchers.IO) {
             ir.mahvpn.app.data.GeoAssets.ensure(appContext)
         }
-        if (servers.isEmpty()) refresh()
+        configStore.ensureDefaultsV21()
+        if (displayServers.isEmpty() && mode != ProtocolMode.MASQUE) refresh()
+    }
+    LaunchedEffect(mode) {
+        if (displayServers.isEmpty() && mode != ProtocolMode.MASQUE && !fetching) {
+            refresh()
+        }
     }
 
     // Ping every server (in parallel) whenever the list changes, resolve
@@ -303,22 +337,30 @@ private fun HomeScreen(
     // ping with unreachable ones removed, and auto-select the fastest
     // alive server when the current selection is gone or dead.
     var pingsDone by remember { mutableStateOf(false) }
-    LaunchedEffect(servers) {
-        if (servers.isEmpty()) {
+    LaunchedEffect(displayServers, mode) {
+        // Full-config feeds (Serverless / MITM) are never ping-tested:
+        // their projects state the test result says nothing about
+        // whether the config works. All entries stay visible, in feed
+        // order, with no ping filtering or sorting.
+        if (mode.isFullConfigFeed) {
+            pingsDone = true
+            return@LaunchedEffect
+        }
+        if (displayServers.isEmpty()) {
             pingsDone = false
             return@LaunchedEffect
         }
         pingsDone = false
         coroutineScope {
-            servers.map { server ->
+            displayServers.map { server ->
                 async(Dispatchers.IO) {
                     if (server.json !in pings) {
-                        pings[server.json] = tcpPing(server.host, server.port)
+                        pings[server.json] = xrayPing(server)
                     }
                 }
             }.awaitAll()
         }
-        for (server in servers) {
+        for (server in displayServers) {
             if (extractCountryCode(server.name) == null && server.host !in geos) {
                 GeoLocator.lookup(server.host)?.let { geos[server.host] = it }
             }
@@ -344,34 +386,53 @@ private fun HomeScreen(
     }
     LaunchedEffect(warpServer) {
         if (warpServer.json !in pings) {
-            pings[warpServer.json] = tcpPing(warpServer.host, warpServer.port)
+            pings[warpServer.json] = xrayPing(warpServer)
         }
     }
-    LaunchedEffect(pingsDone, servers, savedJson) {
-        if (pingsDone && servers.isNotEmpty()) {
-            val currentAlive = savedJson == warpServer.json || servers.any {
-                it.json == savedJson && (pings[it.json] ?: -1L) >= 0
-            }
-            if (!currentAlive) {
-                servers.filter { (pings[it.json] ?: -1L) >= 0 }
-                    .minByOrNull { pings[it.json] ?: Long.MAX_VALUE }
-                    ?.let { configStore.save(it.name, it.json) }
+    LaunchedEffect(pingsDone, displayServers, savedJson, mode) {
+        if (mode == ProtocolMode.MASQUE) return@LaunchedEffect
+        if (pingsDone && displayServers.isNotEmpty()) {
+            if (mode.isFullConfigFeed) {
+                // No ping verdicts exist for these: keep the selection
+                // if it is in the list, otherwise take the first entry.
+                if (displayServers.none { it.json == savedJson }) {
+                    displayServers.firstOrNull()
+                        ?.let { configStore.save(it.name, it.json) }
+                }
+            } else {
+                val currentAlive = savedJson == warpServer.json || displayServers.any {
+                    it.json == savedJson && (pings[it.json] ?: -1L) >= 0
+                }
+                if (!currentAlive) {
+                    displayServers.filter { (pings[it.json] ?: -1L) >= 0 }
+                        .minByOrNull { pings[it.json] ?: Long.MAX_VALUE }
+                        ?.let { configStore.save(it.name, it.json) }
+                }
             }
         }
     }
-    val aliveServers = servers
+    val aliveServers = displayServers
         .filter { (pings[it.json] ?: -1L) >= 0 }
         .sortedBy { pings[it.json] ?: Long.MAX_VALUE }
     val pendingServers =
-        if (pingsDone) emptyList() else servers.filter { it.json !in pings }
-    val visibleServers = aliveServers + pendingServers
+        if (pingsDone) emptyList() else displayServers.filter { it.json !in pings }
+    val visibleServers = when {
+        mode == ProtocolMode.MASQUE -> emptyList()
+        mode.isFullConfigFeed -> displayServers
+        else -> aliveServers + pendingServers
+    }
 
     // WARP connects through a personal device registration: create it
     // automatically on first use (key never leaves the phone, edge pins
     // captured on-device), then connect with the personalized config.
     var preparingWarp by remember { mutableStateOf(false) }
+    var warpCreatedNotice by remember { mutableStateOf(false) }
+    var pendingFeedMode by remember { mutableStateOf<ProtocolMode?>(null) }
+    var protoWarpRegistering by remember { mutableStateOf(false) }
+    var protoWarpMessage by remember { mutableStateOf<String?>(null) }
     fun connectSelected() {
-        if (savedJson == warpServer.json && warpRegJson.isBlank() && !preparingWarp) {
+        val targetIsWarp = mode == ProtocolMode.MASQUE || savedJson == warpServer.json
+        if (targetIsWarp && warpRegJson.isBlank() && !preparingWarp) {
             preparingWarp = true
             scope.launch {
                 val reg = ir.mahvpn.app.data.WarpRegistrar.register()
@@ -382,11 +443,18 @@ private fun HomeScreen(
                     )
                     val personal = WarpProfile.asSavedConfig(reg)
                     configStore.save(personal.name, personal.json)
+                    // Tell the user their personal MASQUE account now
+                    // exists (shown as a notice on Home).
+                    warpCreatedNotice = true
                     onConnect(personal.name, personal.json)
+                } else if (mode == ProtocolMode.MASQUE) {
+                    onConnect(warpServer.name, warpServer.json)
                 } else {
                     onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson)
                 }
             }
+        } else if (targetIsWarp) {
+            onConnect(warpServer.name, warpServer.json)
         } else {
             onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson)
         }
@@ -438,6 +506,48 @@ private fun HomeScreen(
                     )
                 )
         )
+        if (warpCreatedNotice) {
+            AlertDialog(
+                onDismissRequest = { warpCreatedNotice = false },
+                title = { Text("ماسک") },
+                text = {
+                    Text("حساب شخصی ماسک ساخته شد؛ از این به بعد اتصال ماسک با حساب خودتان انجام می‌شود.")
+                },
+                confirmButton = {
+                    TextButton(onClick = { warpCreatedNotice = false }) {
+                        Text("باشه")
+                    }
+                }
+            )
+        }
+        pendingFeedMode?.let { picked ->
+            AlertDialog(
+                onDismissRequest = { pendingFeedMode = null },
+                title = { Text(picked.titleFa) },
+                text = {
+                    Text(
+                        if (picked == ProtocolMode.SERVERLESS) {
+                            "این کانفیگ‌ها بدون سرور واسط، مستقیم به وب‌سایت‌ها وصل می‌شوند و بیشتر سایت‌ها را باز می‌کنند؛ اما تلگرام و سایت‌های تحریم‌شده با آن‌ها باز نمی‌شوند. کانفیگ fragA مخصوص اینترنت ایرانسل و کانفیگ oob مخصوص همراه اول ساخته شده است. از این کانفیگ‌ها تست پینگ گرفته نمی‌شود، چون نتیجهٔ تست ربطی به کارکردن یا نکردنشان ندارد."
+                        } else {
+                            "این روش از سرورلس کامل‌تر است و سایت‌های بیشتری را باز می‌کند، اما تلگرام و سایت‌های تحریم‌شده با آن هم باز نمی‌شوند. در اندروید فقط داخل مرورگرها کار می‌کند و برای کارکرد کامل، یک بار باید سرتیفیکیت آن نصب شود که مراحلش در صفحهٔ پروژه آمده است. کانفیگ fragA مخصوص اینترنت ایرانسل و oob مخصوص همراه اول است و از این کانفیگ‌ها تست پینگ گرفته نمی‌شود."
+                        }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingFeedMode = null
+                        scope.launch { configStore.setProtocolMode(picked.id) }
+                    }) {
+                        Text("متوجه شدم")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingFeedMode = null }) {
+                        Text("انصراف")
+                    }
+                }
+            )
+        }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 AnimatedContent(
@@ -466,12 +576,20 @@ private fun HomeScreen(
                                 downSpeed = formatSpeed(stats.downloadSpeedBps),
                                 upSpeed = formatSpeed(stats.uploadSpeedBps),
                                 currentIp = stats.publicIp.orEmpty(),
-                                serverName = savedName,
-                                protocolTag = when (ProtocolMode.fromId(protocolModeStr)) {
-                                    ProtocolMode.MASK -> "MASK"
-                                    ProtocolMode.PSIPHON -> "Psiphon"
+                                serverName = if (mode == ProtocolMode.MASQUE) {
+                                    warpServer.name
+                                } else {
+                                    savedName
+                                },
+                                exitCountryCode = stats.exitCountryCode.orEmpty(),
+                                exitCity = stats.exitCity.orEmpty(),
+                                exitCountry = stats.exitCountry.orEmpty(),
+                                protocolTag = when (mode) {
+                                    ProtocolMode.MASQUE -> "MASQUE"
                                     ProtocolMode.LANTERN -> "Lantern"
-                                    else -> "Xray"
+                                    ProtocolMode.SERVERLESS -> "Serverless"
+                                    ProtocolMode.MITM -> "MITM"
+                                    ProtocolMode.GENERAL -> "Xray"
                                 },
                                 pingMs = stats.pingMs.takeIf { it >= 0 }?.toInt(),
                                 themeMode = themeModeStr,
@@ -487,7 +605,10 @@ private fun HomeScreen(
                                     when {
                                         connected -> onDisconnect()
                                         paused -> connectSelected()
-                                        savedJson.isNotBlank() -> connectSelected()
+                                        savedJson.isNotBlank() ||
+                                            mode == ProtocolMode.MASQUE ->
+                                            connectSelected()
+                                        else -> tab = Tab.Servers
                                     }
                                 },
                                 onOpenServers = { tab = Tab.Servers }
@@ -495,8 +616,13 @@ private fun HomeScreen(
                         }
                         Tab.Servers -> ServersTab(
                             servers = visibleServers,
-                            pinnedServer = warpServer,
-                            totalCount = servers.size,
+                            pinnedServer = if (mode == ProtocolMode.GENERAL) {
+                                warpServer
+                            } else {
+                                null
+                            },
+                            totalCount = displayServers.size,
+                            noPing = mode.isFullConfigFeed,
                             pingsDone = pingsDone,
                             savedJson = savedJson,
                             pings = pings,
@@ -514,29 +640,45 @@ private fun HomeScreen(
                             }
                         )
                         Tab.Routing -> ProtocolsScreen(
-                            selected = ProtocolMode.fromId(protocolModeStr),
-                            onSelect = { mode ->
-                                scope.launch { configStore.setProtocolMode(mode.id) }
-                            },
-                            psiphonReady = false,
-                            lanternReady = false
-                        )
-                        Tab.Settings -> SettingsTab(
-                            importText = importText,
-                            onImportChange = { importText = it; importError = null },
-                            importError = importError,
-                            onImport = {
-                                val parsed = ShareLinkParser.parse(importText)
-                                if (parsed == null) {
-                                    importError = "این لینک قابل خوندن نیست"
+                            selected = mode,
+                            onSelect = { picked ->
+                                if (picked.isFullConfigFeed && picked != mode) {
+                                    // These two modes carry a warning the
+                                    // user must see before switching.
+                                    pendingFeedMode = picked
                                 } else {
                                     scope.launch {
-                                        configStore.save(parsed.name, parsed.configJson)
+                                        configStore.setProtocolMode(picked.id)
                                     }
-                                    importText = ""
-                                    tab = Tab.Home
                                 }
                             },
+                            hasWarpRegistration = warpRegJson.isNotBlank(),
+                            warpRegistering = protoWarpRegistering,
+                            warpMessage = protoWarpMessage,
+                            onCreateWarpRegistration = {
+                                if (!protoWarpRegistering) {
+                                    protoWarpRegistering = true
+                                    protoWarpMessage = null
+                                    scope.launch {
+                                        val reg = ir.mahvpn.app.data
+                                            .WarpRegistrar.register()
+                                        protoWarpRegistering = false
+                                        if (reg != null) {
+                                            configStore.setWarpRegistration(
+                                                WarpProfile.registrationToJson(reg)
+                                            )
+                                            protoWarpMessage =
+                                                "حساب شخصی ماسک ساخته شد"
+                                            warpCreatedNotice = true
+                                        } else {
+                                            protoWarpMessage =
+                                                "ساخت حساب ناموفق بود؛ اینترنت را چک کنید"
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                        Tab.Settings -> SettingsTab(
                             fragmentEnabled = fragmentEnabled,
                             onFragmentChange = {
                                 scope.launch { configStore.setFragment(it) }
@@ -560,9 +702,7 @@ private fun HomeScreen(
                             diag = diag,
                             logLines = logLines,
                             themeMode = themeModeStr,
-                            onThemeModeChange = { scope.launch { configStore.setThemeMode(it) } },
-                            culturalStyle = culturalStr,
-                            onCulturalStyleChange = { scope.launch { configStore.setCulturalStyle(it) } }
+                            onThemeModeChange = { scope.launch { configStore.setThemeMode(it) } }
                         )
                     }
                 }
@@ -880,7 +1020,8 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun ServersTab(
     servers: List<SavedConfig>,
-    pinnedServer: SavedConfig,
+    pinnedServer: SavedConfig?,
+    noPing: Boolean = false,
     totalCount: Int,
     pingsDone: Boolean,
     savedJson: String,
@@ -927,20 +1068,25 @@ private fun ServersTab(
         fetchError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
-        // built-in WARP over MASQUE, always available above the list
-        Text("اتصال داخلی", color = Faint, fontSize = 11.5.sp)
-        ServerCard(
-            server = pinnedServer,
-            selected = pinnedServer.json == savedJson,
-            ping = pings[pinnedServer.json],
-            geo = null,
-            lastOk = serverHealth[pinnedServer.name],
-            onClick = { onSelect(pinnedServer) }
-        )
+        // Built-in WARP over MASQUE sits above the list only in General
+        // mode; in MASQUE mode it is the connection itself (on Home),
+        // and it no longer appears inside the server list.
+        if (pinnedServer != null) {
+            Text("اتصال داخلی", color = Faint, fontSize = 11.5.sp)
+            ServerCard(
+                server = pinnedServer,
+                selected = pinnedServer.json == savedJson,
+                ping = pings[pinnedServer.json],
+                geo = null,
+                lastOk = serverHealth[pinnedServer.name],
+                onClick = { onSelect(pinnedServer) }
+            )
+        }
         Text(
             when {
                 totalCount == 0 -> ""
-                !pingsDone -> "در حال سنجش پینگ سرورها…"
+                noPing -> "بدون تست پینگ؛ نتیجهٔ تست ربطی به کارکردن این کانفیگ‌ها ندارد"
+                !pingsDone -> "در حال سنجش پینگ سرورها با هسته…"
                 else -> "مرتب‌شده بر اساس پینگ؛ سرورهای خاموش حذف شدند"
             },
             color = Faint, fontSize = 11.5.sp
@@ -1169,10 +1315,6 @@ private fun SettingToggleRow(
 
 @Composable
 private fun SettingsTab(
-    importText: String,
-    onImportChange: (String) -> Unit,
-    importError: String?,
-    onImport: () -> Unit,
     fragmentEnabled: Boolean,
     onFragmentChange: (Boolean) -> Unit,
     killSwitch: Boolean,
@@ -1186,9 +1328,7 @@ private fun SettingsTab(
     diag: String?,
     logLines: List<String>,
     themeMode: String,
-    onThemeModeChange: (String) -> Unit,
-    culturalStyle: String,
-    onCulturalStyleChange: (String) -> Unit
+    onThemeModeChange: (String) -> Unit
 ) {
     val settingsScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -1270,68 +1410,9 @@ private fun SettingsTab(
                         }
                     }
                 }
-                Text("پس‌زمینه فرهنگی ایران", color = Faint, fontSize = 12.sp)
-                Text(
-                    "الهام‌گرفته از تخت‌جمشید و نقوش ایرانی — بدون پرچم و بدون نئون",
-                    color = Muted, fontSize = 11.sp
-                )
-                listOf(
-                    "AUTO" to "تعویض خودکار",
-                    "PERSEPOLIS" to "تخت‌جمشید",
-                    "ISFAHAN" to "نقش جهان اصفهان",
-                    "YAZD" to "بادگیرهای یزد",
-                    "HAFEZIEH" to "حافظیه شیراز",
-                    "PATTERN" to "نقوش هندسی",
-                    "NONE" to "بدون پس‌زمینه"
-                ).forEach { (key, label) ->
-                    val selected = culturalStyle == key
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Accent.copy(alpha = 0.15f) else Color.Transparent)
-                            .clickable { onCulturalStyleChange(key) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier
-                                .size(18.dp)
-                                .border(1.5.dp, if (selected) Accent else Line, CircleShape)
-                                .padding(3.dp)
-                        ) {
-                            if (selected) {
-                                Box(Modifier.fillMaxSize().background(Accent, CircleShape))
-                            }
-                        }
-                        Spacer(Modifier.padding(horizontal = 8.dp))
-                        Text(label, color = Mist, fontSize = 13.sp)
-                    }
-                }
             }
         }
 
-        GlassCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("افزودن کانفیگ دستی", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                OutlinedTextField(
-                    value = importText,
-                    onValueChange = onImportChange,
-                    placeholder = {
-                        Text("vmess://… · vless://… · trojan://…", color = Faint, fontSize = 12.sp)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2, maxLines = 4
-                )
-                importError?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                }
-                ActionRow("افزودن", onImport)
-            }
-        }
 
         GlassCard(Modifier.fillMaxWidth()) {
             Column(
@@ -1341,7 +1422,7 @@ private fun SettingsTab(
                 Text("اتصال پیشرفته", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 SettingToggleRow(
                     title = "مقاومت در برابر فیلترینگ",
-                    subtitle = "تکه‌تکه‌کردن هندشیک TLS (Fragment) به سبک MahsaNG",
+                    subtitle = "تکه‌تکه‌کردن هندشیک TLS (Fragment) برای عبور از فیلترینگ عمیق؛ پیش‌فرض خاموش است",
                     checked = fragmentEnabled,
                     onChange = onFragmentChange
                 )

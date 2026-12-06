@@ -28,6 +28,9 @@ fun HomeScreen(
     downSpeed: String,
     upSpeed: String,
     currentIp: String,
+    exitCountryCode: String = "",
+    exitCity: String = "",
+    exitCountry: String = "",
     serverName: String,
     protocolTag: String,
     pingMs: Int?,
@@ -118,6 +121,20 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp)
             )
+
+            // پرچم و نام لوکیشن خروجی (جایی که الان به آن وصل هستیم)
+            if (isConnected && exitCountryCode.isNotBlank()) {
+                val place = listOf(exitCity, exitCountry)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                Text(
+                    text = "${ir.mahvpn.app.ui.components.countryFlag(exitCountryCode)}  $place",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 

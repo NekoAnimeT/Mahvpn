@@ -53,6 +53,54 @@ class ConfigStore(private val context: Context) {
         context.dataStore.edit { it[keySubUrl] = url }
     }
 
+    // ---- per-mode feeds (v2.1) ----
+
+    private val keyLanternServers = stringPreferencesKey("lantern_servers_json")
+    private val keyServerlessServers = stringPreferencesKey("serverless_servers_json")
+    private val keyMitmServers = stringPreferencesKey("mitm_servers_json")
+
+    val lanternServers: Flow<List<SavedConfig>> = context.dataStore.data.map { prefs ->
+        parseRecents(prefs[keyLanternServers] ?: "[]")
+    }
+
+    val serverlessServers: Flow<List<SavedConfig>> = context.dataStore.data.map { prefs ->
+        parseRecents(prefs[keyServerlessServers] ?: "[]")
+    }
+
+    val mitmServers: Flow<List<SavedConfig>> = context.dataStore.data.map { prefs ->
+        parseRecents(prefs[keyMitmServers] ?: "[]")
+    }
+
+    suspend fun saveLanternServers(list: List<SavedConfig>) {
+        context.dataStore.edit { it[keyLanternServers] = encodeRecents(list) }
+    }
+
+    suspend fun saveServerlessServers(list: List<SavedConfig>) {
+        context.dataStore.edit { it[keyServerlessServers] = encodeRecents(list) }
+    }
+
+    suspend fun saveMitmServers(list: List<SavedConfig>) {
+        context.dataStore.edit { it[keyMitmServers] = encodeRecents(list) }
+    }
+
+    // ---- one-time defaults migration (v2.1) ----
+
+    private val keyDefaultsV21 = booleanPreferencesKey("defaults_v21_done")
+
+    /**
+     * Fragment must be OFF unless the user turns it on. Older builds
+     * could switch it on automatically (the removed MASK mode forced
+     * it), so reset it once for existing installs.
+     */
+    suspend fun ensureDefaultsV21() {
+        context.dataStore.edit { prefs ->
+            if (prefs[keyDefaultsV21] != true) {
+                prefs[keyFragment] = false
+                prefs[keyDefaultsV21] = true
+            }
+        }
+    }
+
     // ---- advanced settings (v1.2) ----
 
     private val keyFragment = booleanPreferencesKey("fragment_enabled")
@@ -62,7 +110,6 @@ class ConfigStore(private val context: Context) {
     private val keyWarpReg = stringPreferencesKey("warp_registration")
     private val keyWasConnected = booleanPreferencesKey("was_connected")
     private val keyThemeMode = stringPreferencesKey("theme_mode")
-    private val keyCulturalStyle = stringPreferencesKey("cultural_style")
     private val keySplashSeen = booleanPreferencesKey("splash_seen_v1")
     private val keyProtocolMode = stringPreferencesKey("protocol_mode")
 
@@ -152,18 +199,11 @@ class ConfigStore(private val context: Context) {
     val themeMode: Flow<String> =
         context.dataStore.data.map { it[keyThemeMode] ?: "SYSTEM" }
 
-    val culturalStyle: Flow<String> =
-        context.dataStore.data.map { it[keyCulturalStyle] ?: "PERSEPOLIS" }
-
     val splashSeen: Flow<Boolean> =
         context.dataStore.data.map { it[keySplashSeen] ?: false }
 
     suspend fun setThemeMode(mode: String) {
         context.dataStore.edit { it[keyThemeMode] = mode }
-    }
-
-    suspend fun setCulturalStyle(style: String) {
-        context.dataStore.edit { it[keyCulturalStyle] = style }
     }
 
     suspend fun setSplashSeen(seen: Boolean) {
@@ -174,10 +214,7 @@ class ConfigStore(private val context: Context) {
         context.dataStore.data.map { it[keyProtocolMode] ?: "GENERAL" }
 
     suspend fun setProtocolMode(mode: String) {
-        context.dataStore.edit { prefs ->
-            prefs[keyProtocolMode] = mode
-            if (mode == "MASK") prefs[keyFragment] = true
-        }
+        context.dataStore.edit { it[keyProtocolMode] = mode }
     }
 
     val savedName: Flow<String> = context.dataStore.data.map { it[keyName] ?: "" }
@@ -226,5 +263,10 @@ class ConfigStore(private val context: Context) {
     companion object {
         const val MAX_RECENTS = 6
         const val DEFAULT_SUB_URL = "https://sub.plenix.cyou"
+        const val LANTERN_SUB_URL = "https://lantern.darkpx.workers.dev/config?format=links"
+        const val SERVERLESS_SUB_URL =
+            "https://raw.githubusercontent.com/patterniha/Serverless-for-Iran/refs/heads/main/Subscription/Serverless-for-Iran.json"
+        const val MITM_SUB_URL =
+            "https://raw.githubusercontent.com/patterniha/MITM-DomainFronting/refs/heads/main/Subscription/MITM-DomainFronting.json"
     }
 }

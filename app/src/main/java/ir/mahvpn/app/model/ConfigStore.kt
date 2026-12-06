@@ -112,6 +112,7 @@ class ConfigStore(private val context: Context) {
     private val keyThemeMode = stringPreferencesKey("theme_mode")
     private val keySplashSeen = booleanPreferencesKey("splash_seen_v1")
     private val keyProtocolMode = stringPreferencesKey("protocol_mode")
+    private val keyMimetDomain = stringPreferencesKey("mimet_domain")
 
     /** FinalMask TCP fragmentation for TLS/Reality (anti-DPI). */
     val fragmentEnabled: Flow<Boolean> =
@@ -215,6 +216,14 @@ class ConfigStore(private val context: Context) {
 
     suspend fun setProtocolMode(mode: String) {
         context.dataStore.edit { it[keyProtocolMode] = mode }
+    }
+
+    /** User's clean domain for MIMET (fake-SNI) mode. */
+    val mimetDomain: Flow<String> =
+        context.dataStore.data.map { it[keyMimetDomain] ?: "" }
+
+    suspend fun setMimetDomain(domain: String) {
+        context.dataStore.edit { it[keyMimetDomain] = domain.trim() }
     }
 
     val savedName: Flow<String> = context.dataStore.data.map { it[keyName] ?: "" }

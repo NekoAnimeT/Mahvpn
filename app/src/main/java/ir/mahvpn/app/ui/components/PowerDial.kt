@@ -1,13 +1,19 @@
 package ir.mahvpn.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -19,14 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -36,157 +42,138 @@ fun PowerDial(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val surface = MaterialTheme.colorScheme.surfaceVariant
+    val surface = MaterialTheme.colorScheme.surface
 
-    val infiniteTransition = rememberInfiniteTransition(label = "dialAnim")
+    // انیمیشن فشرده شدن فنری هنگام لمس دکمه
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1.0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "pressScale"
+    )
 
-    val slowRotation by infiniteTransition.animateFloat(
+    // انیمیشن تنفسی بسیار ملایم روی خود دکمه وقتی متصل است (بدون هیچ دایره اضافه دور آن)
+    val infiniteTransition = rememberInfiniteTransition(label = "breathAnim")
+    val connectedBreath by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "connectedBreath"
+    )
+
+    // انیمیشن چرخش فقط برای حالت "در حال اتصال"
+    val spinnerAngle by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isConnecting) 4000 else 24000, easing = LinearEasing),
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "slowRotation"
+        label = "spinnerAngle"
     )
 
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
-
-    val coreColor by animateColorAsState(
+    val buttonBg by animateColorAsState(
         targetValue = when {
             isConnected -> primary
             isConnecting -> secondary
             else -> surface
         },
-        animationSpec = tween(450),
-        label = "coreColor"
+        animationSpec = tween(400),
+        label = "buttonBg"
+    )
+
+    val iconTint by animateColorAsState(
+        targetValue = if (isConnected || isConnecting) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(400),
+        label = "iconTint"
     )
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.size(230.dp)
+        modifier = modifier.size(180.dp)
     ) {
-        // لایه ۱: نقوش هندسی شمسه هشت‌پر ایرانی
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .rotate(if (isConnected || isConnecting) slowRotation else 0f)
+        // حلقه بیرونی فقط وقتی نمایش داده می‌شود که VPN خاموش یا در حال اتصال است
+        // به محض روشن شدن (isConnected = true) کاملاً حذف می‌شود
+        AnimatedVisibility(
+            visible = !isConnected,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(300))
         ) {
-            val stroke = 1.8.dp.toPx()
-            val geomColor = when {
-                isConnected -> primary.copy(alpha = 0.45f)
-                isConnecting -> secondary.copy(alpha = 0.55f)
-                else -> secondary.copy(alpha = 0.25f)
-            }
-
-            // دایره محیطی ظریف
-            drawCircle(
-                color = geomColor,
-                radius = size.minDimension * 0.47f,
-                style = Stroke(width = stroke)
-            )
-
-            // مربع اول شمسه
-            val side = size.minDimension * 0.65f
-            val offset = Offset((size.width - side) / 2f, (size.height - side) / 2f)
-            drawRect(
-                color = geomColor,
-                topLeft = offset,
-                size = Size(side, side),
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-        }
-
-        // لایه ۲: مربع دوم با چرخش معکوس (تکمیل ستاره هشت‌پر)
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .rotate(45f - if (isConnected || isConnecting) slowRotation else 0f)
-        ) {
-            val stroke = 1.8.dp.toPx()
-            val geomColor = when {
-                isConnected -> primary.copy(alpha = 0.35f)
-                isConnecting -> secondary.copy(alpha = 0.4f)
-                else -> primary.copy(alpha = 0.2f)
-            }
-
-            val side = size.minDimension * 0.65f
-            val offset = Offset((size.width - side) / 2f, (size.height - side) / 2f)
-            drawRect(
-                color = geomColor,
-                topLeft = offset,
-                size = Size(side, side),
-                style = Stroke(width = stroke)
-            )
-        }
-
-        // لایه ۳: حلقه پالس ملایم هنگام اتصال یا برقراری ارتباط
-        if (isConnected || isConnecting) {
-            Box(
-                modifier = Modifier
-                    .size((148 * pulseScale).dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                coreColor.copy(alpha = 0.25f),
-                                Color.Transparent
-                            )
-                        )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 2.5.dp.toPx()
+                if (isConnecting) {
+                    // کمان چرخان در زمان اتصال
+                    drawArc(
+                        color = secondary,
+                        startAngle = spinnerAngle,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                     )
-            )
+                } else {
+                    // حلقه راهنمای ساده در حالت خاموش
+                    drawCircle(
+                        color = primary.copy(alpha = 0.22f),
+                        radius = size.minDimension * 0.44f,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+            }
         }
 
-        // دکمه مرکزی سه بعدی با حاشیه فلزی طلایی/فیروزه‌ای
+        // دکمه مرکزی تمیز و بدون حاشیه اضافه در حالت روشن
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(126.dp)
-                .shadow(elevation = 12.dp, shape = CircleShape)
+                .size(128.dp)
+                .scale(pressScale * if (isConnected) connectedBreath else 1f)
+                .shadow(
+                    elevation = if (isConnected) 16.dp else 6.dp,
+                    shape = CircleShape,
+                    ambientColor = if (isConnected) primary else Color.Black,
+                    spotColor = if (isConnected) primary else Color.Black
+                )
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
                         colors = if (isConnected || isConnecting) {
-                            listOf(coreColor, coreColor.copy(alpha = 0.82f))
+                            listOf(buttonBg, buttonBg.copy(alpha = 0.85f))
                         } else {
-                            listOf(
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surfaceVariant
-                            )
+                            listOf(surface, MaterialTheme.colorScheme.surfaceVariant)
                         }
                     )
                 )
-                .border(
-                    width = 2.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            secondary.copy(alpha = 0.7f),
-                            primary.copy(alpha = 0.7f)
+                .then(
+                    if (!isConnected) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            shape = CircleShape
                         )
-                    ),
-                    shape = CircleShape
+                    } else Modifier
                 )
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = interactionSource,
                     indication = null,
-                    onClick = onClick
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onClick()
+                    }
                 )
         ) {
             Icon(
                 imageVector = Icons.Rounded.PowerSettingsNew,
-                contentDescription = "اتصال",
-                tint = if (isConnected || isConnecting) Color.White else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(50.dp)
+                contentDescription = "روشن و خاموش",
+                tint = iconTint,
+                modifier = Modifier.size(52.dp)
             )
         }
     }

@@ -240,6 +240,7 @@ private fun HomeScreen(
     val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
     val protocolModeStr by configStore.protocolMode.collectAsState(initial = "GENERAL")
     val mode = ProtocolMode.fromId(protocolModeStr)
+    val mimetDomain by configStore.mimetDomain.collectAsState(initial = "")
     val lanternServers by configStore.lanternServers.collectAsState(initial = emptyList())
     val serverlessServers by configStore.serverlessServers.collectAsState(initial = emptyList())
     val mitmServers by configStore.mitmServers.collectAsState(initial = emptyList())
@@ -268,11 +269,23 @@ private fun HomeScreen(
     // The list the user sees depends on the connection mode: each mode
     // has its own feed. MASQUE has no list — its single target is the
     // WARP profile (shown on Home, not in the server list).
+    // Amir's on-device serverless config (Freedom + Fragment, no feed):
+    // a permanent first entry of the Serverless list, built locally.
+    val localServerless = remember {
+        SavedConfig(
+            name = "سرورلس · Freedom + Fragment",
+            json = ir.mahvpn.app.config.XrayConfig.buildServerlessConfig(),
+            host = "",
+            port = 0,
+            protocol = "LOCAL"
+        )
+    }
     val displayServers: List<SavedConfig> = when (mode) {
         ProtocolMode.LANTERN -> lanternServers
-        ProtocolMode.SERVERLESS -> serverlessServers
+        ProtocolMode.SERVERLESS -> listOf(localServerless) + serverlessServers
         ProtocolMode.MITM -> mitmServers
         ProtocolMode.MASQUE -> emptyList()
+        ProtocolMode.MIMET -> servers
         ProtocolMode.GENERAL -> servers
     }
 
@@ -287,7 +300,7 @@ private fun HomeScreen(
                 ProtocolMode.SERVERLESS -> ConfigStore.SERVERLESS_SUB_URL
                 ProtocolMode.MITM -> ConfigStore.MITM_SUB_URL
                 ProtocolMode.MASQUE -> ""
-                ProtocolMode.GENERAL ->
+                ProtocolMode.MIMET, ProtocolMode.GENERAL ->
                     subUrl.trim().ifBlank { ConfigStore.DEFAULT_SUB_URL }
             }
             if (url.isBlank()) {
@@ -456,9 +469,21 @@ private fun HomeScreen(
         } else if (targetIsWarp) {
             onConnect(warpServer.name, warpServer.json)
         } else {
-            onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson)
+            val (n, j) = effectiveConfig(
+                savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson
+            )
+            onConnect(n, j)
         }
     }
+
+    /** Mode transforms applied to a config right before connecting. */
+    fun effectiveConfig(name: String, rawJson: String): Pair<String, String> =
+        if (mode == ProtocolMode.MIMET) {
+            name to ir.mahvpn.app.config.XrayConfig
+                .applyMimetSni(rawJson, mimetDomain)
+        } else {
+            name to rawJson
+        }
 
     // Mark a server healthy once it provably carried traffic (real exit
     // IP seen through it) — shown as a badge in the server list.
@@ -480,7 +505,8 @@ private fun HomeScreen(
                 if (next != null) {
                     fallbackNotice = "سرور پاسخ نداد؛ تلاش با سرور بعدی…"
                     configStore.save(next.name, next.json)
-                    onConnect(next.name, next.json)
+                    val (n, j) = effectiveConfig(next.name, next.json)
+                    onConnect(n, j)
                 } else if (triedJsons.size > 1) {
                     fallbackNotice = "چند سرور امتحان شد؛ هیچ‌کدام پاسخ ندادند"
                 }
@@ -526,7 +552,9 @@ private fun HomeScreen(
                 title = { Text(picked.titleFa) },
                 text = {
                     Text(
-                        if (picked == ProtocolMode.SERVERLESS) {
+                        if (picked == ProtocolMode.MIMET) {
+                            "میمت، SNI و Host کانفیگ انتخابی را با دامنهٔ تمیزی که خودتان وارد می‌کنید جایگزین می‌کند تا هندشیک شبیه ترافیک عادی یک سایت معمولی شود. اگر دامنه مناسب نباشد یا سرور SNI را سخت‌گیرانه بررسی کند، اتصال برقرار نمی‌شود؛ در آن صورت دامنه را عوض کنید یا به حالت عمومی برگردید."
+                        } else if (picked == ProtocolMode.SERVERLESS) {
                             "این کانفیگ‌ها بدون سرور واسط، مستقیم به وب‌سایت‌ها وصل می‌شوند و بیشتر سایت‌ها را باز می‌کنند؛ اما تلگرام و سایت‌های تحریم‌شده با آن‌ها باز نمی‌شوند. کانفیگ fragA مخصوص اینترنت ایرانسل و کانفیگ oob مخصوص همراه اول ساخته شده است. از این کانفیگ‌ها تست پینگ گرفته نمی‌شود، چون نتیجهٔ تست ربطی به کارکردن یا نکردنشان ندارد."
                         } else {
                             "این روش از سرورلس کامل‌تر است و سایت‌های بیشتری را باز می‌کند، اما تلگرام و سایت‌های تحریم‌شده با آن هم باز نمی‌شوند. در اندروید فقط داخل مرورگرها کار می‌کند و برای کارکرد کامل، یک بار باید سرتیفیکیت آن نصب شود که مراحلش در صفحهٔ پروژه آمده است. کانفیگ fragA مخصوص اینترنت ایرانسل و oob مخصوص همراه اول است و از این کانفیگ‌ها تست پینگ گرفته نمی‌شود."
@@ -585,6 +613,7 @@ private fun HomeScreen(
                                 exitCity = stats.exitCity.orEmpty(),
                                 exitCountry = stats.exitCountry.orEmpty(),
                                 protocolTag = when (mode) {
+                                    ProtocolMode.MIMET -> "MIMET"
                                     ProtocolMode.MASQUE -> "MASQUE"
                                     ProtocolMode.LANTERN -> "Lantern"
                                     ProtocolMode.SERVERLESS -> "Serverless"
@@ -642,7 +671,7 @@ private fun HomeScreen(
                         Tab.Routing -> ProtocolsScreen(
                             selected = mode,
                             onSelect = { picked ->
-                                if (picked.isFullConfigFeed && picked != mode) {
+                                if (picked.needsWarning && picked != mode) {
                                     // These two modes carry a warning the
                                     // user must see before switching.
                                     pendingFeedMode = picked
@@ -651,6 +680,10 @@ private fun HomeScreen(
                                         configStore.setProtocolMode(picked.id)
                                     }
                                 }
+                            },
+                            mimetDomain = mimetDomain,
+                            onMimetDomainChange = { d ->
+                                scope.launch { configStore.setMimetDomain(d) }
                             },
                             hasWarpRegistration = warpRegJson.isNotBlank(),
                             warpRegistering = protoWarpRegistering,

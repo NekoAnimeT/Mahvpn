@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1 — Merge of Amir's serverless build onto 2.1.0
+
+- New MIMET mode (Fake SNI): replaces the selected config's TLS SNI and transport Host with a user-entered clean domain (set in the Protocols tab); selecting it shows a warning first
+- Serverless list gains a permanent on-device entry "Freedom + Fragment" (locally built serverless config, no feed needed)
+- PowerDial: haptic feedback and press-scale polish
+- Note: Amir's zip was based on the older v2.0.1 tree; it was merged onto v2.1.0 instead of replacing it, so the v2.1.0 rework and the CI build fixes are preserved
+
 ## 2.1.0 — Protocol modes rework
 
 ### Modes

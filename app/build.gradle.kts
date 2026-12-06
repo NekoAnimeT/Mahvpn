@@ -12,8 +12,8 @@ android {
         applicationId = "ir.mahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "2.1.0"
+        versionCode = 23
+        versionName = "2.1.1"
     }
 
     // Prefer CI secrets; fall back to local mahvpn-release.jks if present.

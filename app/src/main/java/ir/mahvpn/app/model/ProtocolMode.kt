@@ -36,6 +36,11 @@ enum class ProtocolMode(
         "لنترن",
         "فید سبک کانفیگ‌های آماده برای شبکه‌های سخت"
     ),
+    MIMET(
+        "MIMET",
+        "میمت / Fake SNI",
+        "جایگزینی SNI و Host کانفیگ با دامنهٔ تمیز دلخواه"
+    ),
     SERVERLESS(
         "SERVERLESS",
         "سرورلس ایران",
@@ -50,6 +55,10 @@ enum class ProtocolMode(
     /** Full-config feeds whose servers are never ping-tested or filtered. */
     val isFullConfigFeed: Boolean
         get() = this == SERVERLESS || this == MITM
+
+    /** Modes that must show the user a warning before being selected. */
+    val needsWarning: Boolean
+        get() = isFullConfigFeed || this == MIMET
 
     companion object {
         fun fromId(id: String?): ProtocolMode =

@@ -251,4 +251,141 @@ object XrayConfig {
                 .put("enabled", true)
                 .put("destOverride", JSONArray().put("http").put("tls"))
         )
+    /**
+     * Serverless mode: Freedom main outbound dials through a fragment outbound
+     * so TLS ClientHello is split (anti-DPI) without a remote VLESS/VMess server.
+     */
+    fun buildServerlessOutbounds(
+        fragmentPackets: String = "tlshello",
+        fragmentLength: String = "10-20",
+        fragmentInterval: String = "10-20"
+    ): JSONArray {
+        val outbounds = JSONArray()
+
+        val freedomMain = JSONObject()
+            .put("tag", MAIN_TAG)
+            .put("protocol", "freedom")
+            .put(
+                "settings",
+                JSONObject().put("domainStrategy", "UseIP")
+            )
+            .put(
+                "streamSettings",
+                JSONObject().put(
+                    "sockopt",
+                    JSONObject()
+                        .put("dialerProxy", "fragment-out")
+                        .put("tcpNoDelay", true)
+                )
+            )
+
+        val fragmentOut = JSONObject()
+            .put("tag", "fragment-out")
+            .put("protocol", "freedom")
+            .put(
+                "settings",
+                JSONObject().put(
+                    "fragment",
+                    JSONObject()
+                        .put("packets", fragmentPackets)
+                        .put("length", fragmentLength)
+                        .put("interval", fragmentInterval)
+                )
+            )
+            .put(
+                "streamSettings",
+                JSONObject().put(
+                    "sockopt",
+                    JSONObject().put("tcpNoDelay", true)
+                )
+            )
+
+        outbounds.put(freedomMain)
+        outbounds.put(fragmentOut)
+        // fallbacks
+        outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+        outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+        return outbounds
+    }
+
+    /** Full serverless config with DoH so DNS is not resolved on the system path. */
+    fun buildServerlessConfig(): String {
+        val root = JSONObject()
+        root.put("log", JSONObject().put("loglevel", "warning"))
+        root.put(
+            "inbounds",
+            JSONArray().put(tunInbound()).put(socksInbound())
+        )
+        root.put("outbounds", buildServerlessOutbounds())
+        root.put(
+            "dns",
+            JSONObject()
+                .put(
+                    "servers",
+                    JSONArray()
+                        .put("https://1.1.1.1/dns-query")
+                        .put("https://8.8.8.8/dns-query")
+                )
+                .put("queryStrategy", "UseIP")
+        )
+        root.put(
+            "routing",
+            JSONObject()
+                .put("domainStrategy", "AsIs")
+                .put(
+                    "rules",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("type", "field")
+                            .put("outboundTag", MAIN_TAG)
+                            .put("network", "tcp,udp")
+                    )
+                )
+        )
+        return prepare(root).toString()
+    }
+
+    /**
+     * Apply user Mimet / Fake SNI onto an existing outbound streamSettings:
+     * tls serverName + WS/XHTTP Host stay in sync.
+     */
+    fun applyMimetSni(configJson: String, userMimetDomain: String?): String {
+        if (userMimetDomain.isNullOrBlank()) return configJson
+        return runCatching {
+            val root = JSONObject(configJson)
+            val outbounds = root.optJSONArray("outbounds") ?: return configJson
+            for (i in 0 until outbounds.length()) {
+                val ob = outbounds.getJSONObject(i)
+                if (ob.optString("tag") != MAIN_TAG && i != 0) continue
+                val stream = ob.optJSONObject("streamSettings") ?: continue
+                val security = stream.optString("security")
+                if (security == "tls" || security == "reality") {
+                    val tlsKey = if (security == "reality") "realitySettings" else "tlsSettings"
+                    val tls = stream.optJSONObject(tlsKey) ?: JSONObject().also { stream.put(tlsKey, it) }
+                    tls.put("serverName", userMimetDomain.trim())
+                    if (!tls.has("fingerprint")) tls.put("fingerprint", "chrome")
+                }
+                when (stream.optString("network")) {
+                    "ws" -> {
+                        val ws = stream.optJSONObject("wsSettings") ?: JSONObject().also { stream.put("wsSettings", it) }
+                        val headers = ws.optJSONObject("headers") ?: JSONObject().also { ws.put("headers", it) }
+                        headers.put("Host", userMimetDomain.trim())
+                    }
+                    "xhttp", "splithttp", "httpupgrade" -> {
+                        val key = when (stream.optString("network")) {
+                            "httpupgrade" -> "httpupgradeSettings"
+                            else -> "xhttpSettings"
+                        }
+                        val x = stream.optJSONObject(key) ?: JSONObject().also { stream.put(key, it) }
+                        x.put("host", userMimetDomain.trim())
+                    }
+                    "h2", "http" -> {
+                        val h = stream.optJSONObject("httpSettings") ?: JSONObject().also { stream.put("httpSettings", it) }
+                        h.put("host", JSONArray().put(userMimetDomain.trim()))
+                    }
+                }
+            }
+            prepare(root).toString()
+        }.getOrDefault(configJson)
+    }
 }

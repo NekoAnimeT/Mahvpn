@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
@@ -47,6 +48,8 @@ fun ProtocolsScreen(
     warpRegistering: Boolean = false,
     warpMessage: String? = null,
     onCreateWarpRegistration: () -> Unit = {},
+    mimetDomain: String = "",
+    onMimetDomainChange: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -132,6 +135,52 @@ fun ProtocolsScreen(
             }
         }
         ProtocolCard(
+            mode = ProtocolMode.MIMET,
+            icon = Icons.Rounded.TravelExplore,
+            selected = selected == ProtocolMode.MIMET,
+            badge = "Fake SNI",
+            onClick = { onSelect(ProtocolMode.MIMET) }
+        )
+        if (selected == ProtocolMode.MIMET) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "دامنهٔ تمیز (SNI و Host روی همین دامنه تنظیم می‌شود):",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = mimetDomain,
+                    onValueChange = onMimetDomainChange,
+                    placeholder = {
+                        Text(
+                            "example.com",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "اگر خالی بماند، کانفیگ بدون تغییر وصل می‌شود.",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        ProtocolCard(
             mode = ProtocolMode.LANTERN,
             icon = Icons.Rounded.Hub,
             selected = selected == ProtocolMode.LANTERN,
@@ -140,7 +189,7 @@ fun ProtocolsScreen(
         )
         ProtocolCard(
             mode = ProtocolMode.SERVERLESS,
-            icon = Icons.Rounded.TravelExplore,
+            icon = Icons.Rounded.Language,
             selected = selected == ProtocolMode.SERVERLESS,
             badge = "بدون سرور",
             onClick = { onSelect(ProtocolMode.SERVERLESS) }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,12 +29,19 @@ import kotlinx.coroutines.withContext
 class MahVpnService : VpnService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val store by lazy { ir.mahvpn.app.model.ConfigStore(applicationContext) }
     private val engine: XrayEngine by lazy {
-        LibXrayEngine(applicationContext) { msg -> _coreStatus.value = msg }
+        LibXrayEngine(applicationContext) { msg ->
+            _coreStatus.value = msg
+            logEvent("core: $msg")
+        }
     }
 
     private var tun: ParcelFileDescriptor? = null
     private var statsJob: Job? = null
+    private var lastName: String = "MahVPN"
+    private var lastConfig: String = ""
+    private var recovering = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -45,13 +53,39 @@ class MahVpnService : VpnService() {
             }
             ACTION_PAUSE -> pause()
             ACTION_DISCONNECT -> disconnect()
+            null -> maybeAutoReconnect()
         }
         return START_STICKY
     }
 
+    /** After a process restart (START_STICKY), restore the session if the
+     *  user had one running and auto-reconnect is on. */
+    private fun maybeAutoReconnect() {
+        scope.launch {
+            val was = store.wasConnected.first()
+            val auto = store.autoReconnect.first()
+            if (was && auto && !_connected.value) {
+                val name = store.savedName.first()
+                val text = store.savedText.first()
+                if (text.isNotBlank()) {
+                    logEvent("auto-reconnect after restart")
+                    startForeground(NOTIFICATION_ID, buildNotification("Reconnecting…"))
+                    connect(name.ifBlank { "MahVPN" }, text)
+                }
+            }
+        }
+    }
+
     private fun connect(name: String, configJson: String) {
+        lastName = name
+        lastConfig = configJson
         scope.launch {
             try {
+                _connecting.value = true
+                _phase.value = "در حال اتصال به سرور"
+                logEvent("connect: $name")
+                val fragment = store.fragmentEnabled.first()
+                val excluded = store.excludedApps.first()
                 val builder = Builder()
                     .setSession(name)
                     .setMtu(1500)
@@ -67,19 +101,32 @@ class MahVpnService : VpnService() {
                 // other apps use the tunnel. In-app features that must measure
                 // the tunnel (speed test, exit IP) use the local SOCKS inbound.
                 runCatching { builder.addDisallowedApplication(packageName) }
+                // Per-app split tunneling: user-chosen apps bypass the VPN.
+                excluded.filter { it != packageName }.forEach { pkg ->
+                    runCatching { builder.addDisallowedApplication(pkg) }
+                }
                 val pfd = builder.establish()
                     ?: error("Could not establish the TUN interface")
                 tun = pfd
-                withContext(Dispatchers.IO) { engine.start(configJson, pfd.fd) }
+                _phase.value = "برقراری تونل"
+                // Runtime config hardening: strip geo rules whose database
+                // is unavailable; optionally add anti-DPI fragmentation.
+                val prepared = ir.mahvpn.app.config.XrayConfig
+                    .finalizeForConnect(configJson, fragment)
+                withContext(Dispatchers.IO) { engine.start(prepared, pfd.fd) }
                 _connected.value = true
+                _connecting.value = false
                 _connectedSince.value = System.currentTimeMillis()
                 _paused.value = false
                 _lastError.value = null
+                store.setWasConnected(true)
+                logEvent("tunnel up")
                 startForeground(NOTIFICATION_ID, buildNotification("Connected — $name"))
                 startStatsLoop()
                 // Self-diagnostics: split "core cannot reach the server" from
                 // "server reached but the TUN path is broken" so a failure is
                 // visible in the UI instead of a silent dead tunnel.
+                _phase.value = "بررسی نهایی اتصال"
                 scope.launch(Dispatchers.IO) {
                     _diag.value = "در حال آزمایش اتصال…"
                     delay(1200)
@@ -89,8 +136,6 @@ class MahVpnService : VpnService() {
                     } else {
                         "سرور پاسخ نمی‌دهد؛ سرور دیگری را امتحان کنید"
                     }
-                }
-                scope.launch(Dispatchers.IO) {
                     fetchPublicIp()?.let { ip ->
                         val geo = ir.mahvpn.app.data.GeoLocator.lookup(ip)
                         _stats.value = _stats.value.copy(
@@ -107,10 +152,14 @@ class MahVpnService : VpnService() {
                         // opening a site in another app (e.g. the browser).
                         _diag.value = "پروکسی برقرار است · خروجی: $place"
                     }
+                    _phase.value = null
                 }
             } catch (e: Exception) {
                 _connected.value = false
+                _connecting.value = false
+                _phase.value = null
                 _lastError.value = e.message
+                logEvent("connect failed: ${e.message}")
                 stopSelf()
             }
         }
@@ -120,6 +169,7 @@ class MahVpnService : VpnService() {
     private fun pause() {
         teardown()
         _paused.value = true
+        scope.launch { store.setWasConnected(false) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -127,6 +177,7 @@ class MahVpnService : VpnService() {
     private fun disconnect() {
         teardown()
         _paused.value = false
+        scope.launch { store.setWasConnected(false) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -137,9 +188,56 @@ class MahVpnService : VpnService() {
         runCatching { tun?.close() }
         tun = null
         _connected.value = false
+        _connecting.value = false
+        _phase.value = null
         _connectedSince.value = 0L
         _stats.value = TunnelStats()
         _diag.value = null
+    }
+
+    /**
+     * The core died while the session was up (not a user action). With the
+     * kill switch on, traffic must not leak: bring the TUN back with a
+     * block-all config. With auto-reconnect on, retry the real session.
+     */
+    private fun onUnexpectedDrop() {
+        if (recovering) return
+        recovering = true
+        logEvent("core stopped unexpectedly")
+        scope.launch {
+            val kill = store.killSwitch.first()
+            val auto = store.autoReconnect.first()
+            teardown()
+            when {
+                auto && lastConfig.isNotBlank() -> {
+                    delay(3000)
+                    recovering = false
+                    logEvent("auto-reconnecting")
+                    connect(lastName, lastConfig)
+                }
+                kill -> {
+                    val blockConfig = ir.mahvpn.app.config.XrayConfig.wrap(
+                        org.json.JSONObject()
+                            .put("protocol", "blackhole")
+                            .put("tag", "proxy")
+                    ).toString()
+                    recovering = false
+                    connect("Kill Switch", blockConfig)
+                    // set after the block tunnel's own self-test settles
+                    scope.launch {
+                        delay(4000)
+                        if (lastName == "Kill Switch" && _connected.value) {
+                            _diag.value = "تونل قطع شد؛ کیل‌سوییچ فعال است و ترافیک مسدود است"
+                        }
+                    }
+                }
+                else -> {
+                    recovering = false
+                    _lastError.value = "اتصال قطع شد"
+                    stopSelf()
+                }
+            }
+        }
     }
 
     /**
@@ -179,6 +277,12 @@ class MahVpnService : VpnService() {
             var tick = 0
             while (isActive) {
                 delay(1000)
+                // Watchdog: the core stopping on its own is a drop, not a
+                // disconnect — hand it to the kill-switch/reconnect logic.
+                if (!engine.isRunning()) {
+                    onUnexpectedDrop()
+                    return@launch
+                }
                 val (upDelta, downDelta) = engine.pollTrafficDelta()
                 totalUp += upDelta
                 totalDown += downDelta
@@ -227,6 +331,24 @@ class MahVpnService : VpnService() {
 
         private val _connected = MutableStateFlow(false)
         val connected: StateFlow<Boolean> = _connected
+
+        private val _connecting = MutableStateFlow(false)
+        val connecting: StateFlow<Boolean> = _connecting
+
+        /** Current connection phase label (Persian), shown while connecting. */
+        private val _phase = MutableStateFlow<String?>(null)
+        val phase: StateFlow<String?> = _phase
+
+        /** Rolling service + core log, newest last, for the diagnostics card. */
+        private val _logLines = MutableStateFlow<List<String>>(emptyList())
+        val logLines: StateFlow<List<String>> = _logLines
+
+        private val timeFormat = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+
+        fun logEvent(message: String) {
+            val line = "${timeFormat.format(java.util.Date())}  $message"
+            _logLines.value = (_logLines.value + line).takeLast(60)
+        }
 
         private val _paused = MutableStateFlow(false)
         val paused: StateFlow<Boolean> = _paused

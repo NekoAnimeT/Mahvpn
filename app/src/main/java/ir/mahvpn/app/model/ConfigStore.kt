@@ -1,6 +1,7 @@
 package ir.mahvpn.app.model
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -50,6 +51,65 @@ class ConfigStore(private val context: Context) {
 
     suspend fun setSubUrl(url: String) {
         context.dataStore.edit { it[keySubUrl] = url }
+    }
+
+    // ---- advanced settings (v1.2) ----
+
+    private val keyFragment = booleanPreferencesKey("fragment_enabled")
+    private val keyKillSwitch = booleanPreferencesKey("kill_switch")
+    private val keyAutoReconnect = booleanPreferencesKey("auto_reconnect")
+    private val keyExcludedApps = stringPreferencesKey("excluded_apps")
+    private val keyWarpReg = stringPreferencesKey("warp_registration")
+    private val keyWasConnected = booleanPreferencesKey("was_connected")
+
+    /** FinalMask TCP fragmentation for TLS/Reality (anti-DPI). */
+    val fragmentEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[keyFragment] ?: false }
+
+    /** Keep a block-all TUN up if the tunnel drops unexpectedly. */
+    val killSwitch: Flow<Boolean> =
+        context.dataStore.data.map { it[keyKillSwitch] ?: false }
+
+    /** Reconnect automatically after process death / reboot. */
+    val autoReconnect: Flow<Boolean> =
+        context.dataStore.data.map { it[keyAutoReconnect] ?: false }
+
+    /** Packages the user chose to bypass the VPN (split tunneling). */
+    val excludedApps: Flow<Set<String>> = context.dataStore.data.map {
+        it[keyExcludedApps]?.split("\n")?.filter { p -> p.isNotBlank() }?.toSet()
+            ?: emptySet()
+    }
+
+    /** This device's own WARP registration JSON (see WarpRegistrar). */
+    val warpRegistration: Flow<String> =
+        context.dataStore.data.map { it[keyWarpReg] ?: "" }
+
+    /** True while a session the user started has not been ended by them. */
+    val wasConnected: Flow<Boolean> =
+        context.dataStore.data.map { it[keyWasConnected] ?: false }
+
+    suspend fun setFragment(enabled: Boolean) {
+        context.dataStore.edit { it[keyFragment] = enabled }
+    }
+
+    suspend fun setKillSwitch(enabled: Boolean) {
+        context.dataStore.edit { it[keyKillSwitch] = enabled }
+    }
+
+    suspend fun setAutoReconnect(enabled: Boolean) {
+        context.dataStore.edit { it[keyAutoReconnect] = enabled }
+    }
+
+    suspend fun setExcludedApps(packages: Set<String>) {
+        context.dataStore.edit { it[keyExcludedApps] = packages.joinToString("\n") }
+    }
+
+    suspend fun setWarpRegistration(json: String) {
+        context.dataStore.edit { it[keyWarpReg] = json }
+    }
+
+    suspend fun setWasConnected(value: Boolean) {
+        context.dataStore.edit { it[keyWasConnected] = value }
     }
 
     val savedName: Flow<String> = context.dataStore.data.map { it[keyName] ?: "" }

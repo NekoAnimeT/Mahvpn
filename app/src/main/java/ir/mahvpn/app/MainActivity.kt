@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -53,12 +55,17 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,7 +83,12 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -183,12 +195,21 @@ private fun HomeScreen(
     onDisconnect: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
     val connected by MahVpnService.connected.collectAsState()
+    val connecting by MahVpnService.connecting.collectAsState()
+    val phase by MahVpnService.phase.collectAsState()
     val paused by MahVpnService.paused.collectAsState()
     val stats by MahVpnService.stats.collectAsState()
     val connectedSince by MahVpnService.connectedSince.collectAsState()
     val lastError by MahVpnService.lastError.collectAsState()
     val diag by MahVpnService.diag.collectAsState()
+    val logLines by MahVpnService.logLines.collectAsState()
+    val fragmentEnabled by configStore.fragmentEnabled.collectAsState(initial = false)
+    val killSwitch by configStore.killSwitch.collectAsState(initial = false)
+    val autoReconnect by configStore.autoReconnect.collectAsState(initial = false)
+    val excludedApps by configStore.excludedApps.collectAsState(initial = emptySet())
+    val warpRegJson by configStore.warpRegistration.collectAsState(initial = "")
     val savedName by configStore.savedName.collectAsState(initial = "")
     val savedJson by configStore.savedText.collectAsState(initial = "")
     val servers by configStore.servers.collectAsState(initial = emptyList())
@@ -229,8 +250,14 @@ private fun HomeScreen(
         }
     }
 
-    // First launch: pull the subscription automatically.
-    LaunchedEffect(Unit) { if (servers.isEmpty()) refresh() }
+    // First launch: extract/verify the geo databases (config parsing
+    // gates its geo rules on them), then pull the subscription.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            ir.mahvpn.app.data.GeoAssets.ensure(appContext)
+        }
+        if (servers.isEmpty()) refresh()
+    }
 
     // Ping every server (in parallel) whenever the list changes, resolve
     // locations, and when the round completes: present servers sorted by
@@ -259,8 +286,23 @@ private fun HomeScreen(
         }
         pingsDone = true
     }
-    // Built-in Cloudflare WARP over MASQUE (the pinned server).
-    val warpServer = remember { WarpProfile.asSavedConfig() }
+    // Live traffic history for the sparkline (down/up bytes per second).
+    val speedHistory = remember { mutableStateListOf<Pair<Float, Float>>() }
+    LaunchedEffect(stats) {
+        if (connected) {
+            speedHistory.add(
+                stats.downloadSpeedBps.toFloat() to stats.uploadSpeedBps.toFloat()
+            )
+            while (speedHistory.size > 48) speedHistory.removeAt(0)
+        } else if (speedHistory.isNotEmpty()) {
+            speedHistory.clear()
+        }
+    }
+    // Built-in Cloudflare WARP over MASQUE (the pinned server), using the
+    // user's own device registration when they created one in Settings.
+    val warpServer = remember(warpRegJson) {
+        WarpProfile.asSavedConfig(WarpProfile.registrationFromJson(warpRegJson))
+    }
     LaunchedEffect(warpServer) {
         if (warpServer.json !in pings) {
             pings[warpServer.json] = tcpPing(warpServer.host, warpServer.port)
@@ -310,6 +352,9 @@ private fun HomeScreen(
                     when (current) {
                         Tab.Home -> HomeTab(
                             connected = connected,
+                            connecting = connecting,
+                            phase = phase,
+                            speedHistory = speedHistory,
                             paused = paused,
                             stats = stats,
                             connectedSince = connectedSince,
@@ -363,7 +408,29 @@ private fun HomeScreen(
                                     importText = ""
                                     tab = Tab.Home
                                 }
-                            }
+                            },
+                            fragmentEnabled = fragmentEnabled,
+                            onFragmentChange = {
+                                scope.launch { configStore.setFragment(it) }
+                            },
+                            killSwitch = killSwitch,
+                            onKillSwitchChange = {
+                                scope.launch { configStore.setKillSwitch(it) }
+                            },
+                            autoReconnect = autoReconnect,
+                            onAutoReconnectChange = {
+                                scope.launch { configStore.setAutoReconnect(it) }
+                            },
+                            excludedApps = excludedApps,
+                            onExcludedAppsChange = {
+                                scope.launch { configStore.setExcludedApps(it) }
+                            },
+                            hasPersonalWarp = warpRegJson.isNotBlank(),
+                            onWarpRegistered = { json ->
+                                scope.launch { configStore.setWarpRegistration(json) }
+                            },
+                            diag = diag,
+                            logLines = logLines
                         )
                     }
                 }
@@ -378,6 +445,9 @@ private fun HomeScreen(
 @Composable
 private fun HomeTab(
     connected: Boolean,
+    connecting: Boolean,
+    phase: String?,
+    speedHistory: List<Pair<Float, Float>>,
     paused: Boolean,
     stats: TunnelStats,
     connectedSince: Long,
@@ -425,6 +495,7 @@ private fun HomeTab(
             AnimatedContent(
                 targetState = when {
                     connected -> "on"
+                    connecting -> "connecting"
                     paused -> "paused"
                     else -> "off"
                 },
@@ -451,6 +522,7 @@ private fun HomeTab(
                     Text(
                         when (state) {
                             "on" -> "شما محافظت می‌شوید"
+                            "connecting" -> phase ?: "در حال اتصال…"
                             "paused" -> "اتصال متوقف شده است"
                             else -> "شما محافظت نمی‌شوید"
                         },
@@ -528,8 +600,41 @@ private fun HomeTab(
 
         if (connected) {
             MiniStats(stats)
+            if (speedHistory.size > 1) {
+                TrafficSparkline(speedHistory)
+            }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** Live up/down speed history as two soft polylines. */
+@Composable
+private fun TrafficSparkline(history: List<Pair<Float, Float>>) {
+    val maxValue = (history.maxOf { maxOf(it.first, it.second) }).coerceAtLeast(1f)
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("ترافیک زنده", color = Faint, fontSize = 11.5.sp)
+            Spacer(Modifier.height(8.dp))
+            Canvas(Modifier.fillMaxWidth().height(46.dp)) {
+                fun line(values: List<Float>, color: Color) {
+                    if (values.size < 2) return
+                    val path = Path()
+                    values.forEachIndexed { i, v ->
+                        val x = size.width * i / (values.size - 1)
+                        val y = size.height - (v / maxValue) * (size.height - 4f) - 2f
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color, style = Stroke(width = 2f))
+                }
+                line(history.map { it.first }, Teal)
+                line(history.map { it.second }, Teal.copy(alpha = 0.45f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("دانلود", color = Teal, fontSize = 10.5.sp)
+                Text("آپلود", color = Faint, fontSize = 10.5.sp)
+            }
+        }
     }
 }
 
@@ -660,6 +765,51 @@ private fun ServersTab(
             color = Faint, fontSize = 11.5.sp
         )
         if (servers.isEmpty()) {
+            if (fetching) {
+                // skeleton placeholders while the list loads
+                val pulse = rememberInfiniteTransition(label = "skeleton")
+                val alpha by pulse.animateFloat(
+                    initialValue = 0.35f, targetValue = 0.75f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(900), repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "skeletonAlpha"
+                )
+                repeat(3) {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.size(38.dp)
+                                    .background(
+                                        SurfaceSoft.copy(alpha = alpha),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                            )
+                            Spacer(Modifier.padding(horizontal = 6.dp))
+                            Column(Modifier.weight(1f)) {
+                                Box(
+                                    Modifier.fillMaxWidth(0.55f).height(12.dp)
+                                        .background(
+                                            SurfaceSoft.copy(alpha = alpha),
+                                            RoundedCornerShape(6.dp)
+                                        )
+                                )
+                                Spacer(Modifier.height(7.dp))
+                                Box(
+                                    Modifier.fillMaxWidth(0.35f).height(9.dp)
+                                        .background(
+                                            SurfaceSoft.copy(alpha = alpha),
+                                            RoundedCornerShape(5.dp)
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Text(
                 when {
                     fetching -> "در حال دریافت فهرست سرورها…"
@@ -755,23 +905,127 @@ private fun PingBadge(ping: Long?) {
         ping < 300 -> "$ping ms" to Color(0xFFD8B56B)
         else -> "$ping ms" to Color(0xFFD88A8A)
     }
+    val bars = when {
+        ping == null || ping < 0 -> 0
+        ping < 80 -> 4
+        ping < 150 -> 3
+        ping < 300 -> 2
+        else -> 1
+    }
     Box(
         Modifier.border(1.dp, Line, RoundedCornerShape(50))
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
-        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (bars > 0) {
+                for (i in 1..4) {
+                    Box(
+                        Modifier.size(width = 3.dp, height = (3 + i * 2).dp)
+                            .background(
+                                if (i <= bars) color else color.copy(alpha = 0.22f),
+                                RoundedCornerShape(2.dp)
+                            )
+                    )
+                }
+                Spacer(Modifier.size(3.dp))
+            }
+            Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
 // ------------------------------------------------------------ settings tab
 
 @Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Mist, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = Faint, fontSize = 11.5.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Teal,
+                uncheckedThumbColor = Faint,
+                uncheckedTrackColor = SurfaceSoft
+            )
+        )
+    }
+}
+
+@Composable
 private fun SettingsTab(
     importText: String,
     onImportChange: (String) -> Unit,
     importError: String?,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    fragmentEnabled: Boolean,
+    onFragmentChange: (Boolean) -> Unit,
+    killSwitch: Boolean,
+    onKillSwitchChange: (Boolean) -> Unit,
+    autoReconnect: Boolean,
+    onAutoReconnectChange: (Boolean) -> Unit,
+    excludedApps: Set<String>,
+    onExcludedAppsChange: (Set<String>) -> Unit,
+    hasPersonalWarp: Boolean,
+    onWarpRegistered: (String) -> Unit,
+    diag: String?,
+    logLines: List<String>
 ) {
+    val settingsScope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val settingsContext = LocalContext.current
+    var registeringWarp by remember { mutableStateOf(false) }
+    var warpMessage by remember { mutableStateOf<String?>(null) }
+    var appsExpanded by remember { mutableStateOf(false) }
+    var installedApps by remember {
+        mutableStateOf<List<Triple<String, String, androidx.compose.ui.graphics.ImageBitmap>>>(emptyList())
+    }
+    LaunchedEffect(appsExpanded) {
+        if (appsExpanded && installedApps.isEmpty()) {
+            installedApps = withContext(Dispatchers.IO) {
+                val pm = settingsContext.packageManager
+                val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                runCatching {
+                    pm.queryIntentActivities(intent, 0)
+                        .map { it.activityInfo.packageName }
+                        .distinct()
+                        .filter { it != settingsContext.packageName }
+                        .sorted()
+                        .mapNotNull { pkg ->
+                            runCatching {
+                                val info = pm.getApplicationInfo(pkg, 0)
+                                val label = pm.getApplicationLabel(info).toString()
+                                val drawable = pm.getApplicationIcon(info)
+                                val bitmap = android.graphics.Bitmap.createBitmap(
+                                    72, 72, android.graphics.Bitmap.Config.ARGB_8888
+                                )
+                                val canvas = android.graphics.Canvas(bitmap)
+                                drawable.setBounds(0, 0, 72, 72)
+                                drawable.draw(canvas)
+                                Triple(pkg, label, bitmap.asImageBitmap())
+                            }.getOrNull()
+                        }
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -805,6 +1059,136 @@ private fun SettingsTab(
         GlassCard(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("اتصال پیشرفته", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                SettingToggleRow(
+                    title = "مقاومت در برابر فیلترینگ",
+                    subtitle = "تکه‌تکه‌کردن هندشیک TLS (Fragment) به سبک MahsaNG",
+                    checked = fragmentEnabled,
+                    onChange = onFragmentChange
+                )
+                SettingToggleRow(
+                    title = "کیل‌سوییچ",
+                    subtitle = "اگر تونل بی‌خبر قطع شد، همه‌ی ترافیک مسدود می‌ماند",
+                    checked = killSwitch,
+                    onChange = onKillSwitchChange
+                )
+                SettingToggleRow(
+                    title = "اتصال خودکار",
+                    subtitle = "بعد از ری‌استارت گوشی یا مرگ پردازش، اتصال برمی‌گردد",
+                    checked = autoReconnect,
+                    onChange = onAutoReconnectChange
+                )
+            }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "حساب شخصی WARP (MASQUE)", color = Mist,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium
+                )
+                Text(
+                    if (hasPersonalWarp) {
+                        "دستگاه شما رجیستریشن شخصی دارد و کلید سرور کلادفلر هم روی همین دستگاه پین شده است."
+                    } else {
+                        "برای «اتصال داخلی» یک رجیستریشن اختصاصی روی همین گوشی بسازید؛ کلید خصوصی هرگز از گوشی خارج نمی‌شود و کلید سرور کلادفلر هم پین می‌شود."
+                    },
+                    color = Faint, fontSize = 12.5.sp
+                )
+                warpMessage?.let {
+                    Text(it, color = Faint, fontSize = 12.sp)
+                }
+                ActionRow(
+                    if (registeringWarp) "در حال ساخت…" else "ساخت رجیستریشن شخصی"
+                ) {
+                    if (!registeringWarp) {
+                        registeringWarp = true
+                        warpMessage = null
+                        settingsScope.launch {
+                            val reg = ir.mahvpn.app.data.WarpRegistrar.register()
+                            registeringWarp = false
+                            if (reg != null) {
+                                onWarpRegistered(WarpProfile.registrationToJson(reg))
+                                warpMessage = "رجیستریشن شخصی ساخته شد"
+                            } else {
+                                warpMessage = "ساخت رجیستریشن ناموفق بود؛ اینترنت را چک کنید"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "تونل‌بندی برنامه‌ها", color = Mist,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "برنامه‌های انتخاب‌شده خارج از VPN و با اینترنت مستقیم کار می‌کنند (مثلاً بانک‌ها).",
+                    color = Faint, fontSize = 12.5.sp
+                )
+                ActionRow(if (appsExpanded) "بستن فهرست" else "انتخاب برنامه‌ها") {
+                    appsExpanded = !appsExpanded
+                }
+                if (appsExpanded) {
+                    if (installedApps.isEmpty()) {
+                        Text("در حال خواندن فهرست برنامه‌ها…", color = Faint, fontSize = 12.sp)
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().height(300.dp)) {
+                            items(installedApps, key = { it.first }) { (pkg, label, icon) ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        onExcludedAppsChange(
+                                            if (pkg in excludedApps) excludedApps - pkg
+                                            else excludedApps + pkg
+                                        )
+                                    }.padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Image(
+                                        bitmap = icon, contentDescription = null,
+                                        modifier = Modifier.size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Spacer(Modifier.padding(horizontal = 5.dp))
+                                    Text(
+                                        label, color = Mist, fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Checkbox(
+                                        checked = pkg in excludedApps,
+                                        onCheckedChange = { checked ->
+                                            onExcludedAppsChange(
+                                                if (checked) excludedApps + pkg
+                                                else excludedApps - pkg
+                                            )
+                                        },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = Teal,
+                                            uncheckedColor = Faint
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -829,8 +1213,44 @@ private fun SettingsTab(
             }
         }
 
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("عیب‌یابی", color = Mist, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "پایگاه جغرافیایی: " +
+                        "geoip ${if (ir.mahvpn.app.data.GeoAssets.geoIpOk) "سالم" else "ناموجود"} · " +
+                        "geosite ${if (ir.mahvpn.app.data.GeoAssets.geoSiteOk) "سالم" else "ناموجود"}",
+                    color = Faint, fontSize = 12.sp
+                )
+                diag?.let {
+                    Text("نتیجه‌ی خودآزمون: $it", color = Faint, fontSize = 12.sp)
+                }
+                if (logLines.isNotEmpty()) {
+                    Text(
+                        logLines.takeLast(8).joinToString("\n"),
+                        color = Faint, fontSize = 10.5.sp
+                    )
+                }
+                ActionRow("کپی گزارش عیب‌یابی") {
+                    val report = buildString {
+                        appendLine("MahVPN 1.2.0")
+                        appendLine(
+                            "geoip=${ir.mahvpn.app.data.GeoAssets.geoIpOk} " +
+                                "geosite=${ir.mahvpn.app.data.GeoAssets.geoSiteOk}"
+                        )
+                        appendLine("diag=${diag ?: "-"}")
+                        logLines.takeLast(30).forEach { appendLine(it) }
+                    }
+                    clipboard.setText(AnnotatedString(report))
+                }
+            }
+        }
+
         Text(
-            "نسخه ۱.۱.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۱.۲.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))

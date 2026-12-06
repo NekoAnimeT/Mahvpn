@@ -73,36 +73,108 @@ object XrayConfig {
 
         // Iran-friendly routing (the same idea as MahsaNG's bypass mode):
         // Iranian and private/LAN destinations go direct, everything else
-        // through the proxy. Uses the geoip/geosite assets bundled in the
-        // core. Only added when the config brings no routing of its own.
+        // through the proxy. Only added when the config brings no routing
+        // of its own — and each geo rule is added ONLY when its database
+        // is actually usable on this device (see GeoAssets). An optional
+        // routing rule must never be able to kill the whole config, which
+        // is exactly what happened in v0.9–v1.1 ("failed to open
+        // geoip.dat", then a truncated geosite.dat -> "EOF").
         if (!raw.has("routing")) {
-            raw.put(
-                "routing", JSONObject()
-                    .put("domainStrategy", "IPIfNonMatch")
-                    .put(
-                        "rules", JSONArray()
-                            .put(
-                                JSONObject()
-                                    .put("type", "field")
-                                    .put("ip", JSONArray().put("geoip:private"))
-                                    .put("outboundTag", "direct")
-                            )
-                            .put(
-                                JSONObject()
-                                    .put("type", "field")
-                                    .put("ip", JSONArray().put("geoip:ir"))
-                                    .put("outboundTag", "direct")
-                            )
-                            .put(
-                                JSONObject()
-                                    .put("type", "field")
-                                    .put("domain", JSONArray().put("geosite:ir"))
-                                    .put("outboundTag", "direct")
-                            )
-                    )
-            )
+            val rules = JSONArray()
+            if (ir.mahvpn.app.data.GeoAssets.geoIpOk) {
+                rules.put(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("ip", JSONArray().put("geoip:private"))
+                        .put("outboundTag", "direct")
+                )
+                rules.put(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("ip", JSONArray().put("geoip:ir"))
+                        .put("outboundTag", "direct")
+                )
+            }
+            if (ir.mahvpn.app.data.GeoAssets.geoSiteOk) {
+                rules.put(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("domain", JSONArray().put("geosite:ir"))
+                        .put("outboundTag", "direct")
+                )
+            }
+            if (rules.length() > 0) {
+                raw.put(
+                    "routing", JSONObject()
+                        .put("domainStrategy", "IPIfNonMatch")
+                        .put("rules", rules)
+                )
+            }
         }
         return raw
+    }
+
+    /**
+     * Last-mile transforms applied by the VPN service right before the
+     * config is handed to the core:
+     *  - strip geoip:/geosite: rules whose database is unavailable on this
+     *    device (covers configs saved by older versions and raw imported
+     *    JSON that carries its own routing);
+     *  - optionally add FinalMask TCP fragmentation (MahsaNG-style
+     *    anti-DPI) to the main outbound's TLS/Reality handshake.
+     */
+    fun finalizeForConnect(rawJson: String, fragment: Boolean): String {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return rawJson
+
+        runCatching {
+            val routing = root.optJSONObject("routing")
+            val rules = routing?.optJSONArray("rules")
+            if (routing != null && rules != null) {
+                val kept = JSONArray()
+                for (i in 0 until rules.length()) {
+                    val rule = rules.getJSONObject(i)
+                    val text = rule.toString()
+                    val needsIp = "geoip:" in text
+                    val needsSite = "geosite:" in text
+                    if (needsIp && !ir.mahvpn.app.data.GeoAssets.geoIpOk) continue
+                    if (needsSite && !ir.mahvpn.app.data.GeoAssets.geoSiteOk) continue
+                    kept.put(rule)
+                }
+                routing.put("rules", kept)
+            }
+        }
+
+        if (fragment) {
+            runCatching {
+                val outbounds = root.optJSONArray("outbounds") ?: return@runCatching
+                for (i in 0 until outbounds.length()) {
+                    val ob = outbounds.getJSONObject(i)
+                    if (ob.optString("tag") != MAIN_TAG) continue
+                    val stream = ob.optJSONObject("streamSettings") ?: return@runCatching
+                    val security = stream.optString("security")
+                    if ((security == "tls" || security == "reality") &&
+                        !stream.has("finalmask")
+                    ) {
+                        stream.put(
+                            "finalmask", JSONObject().put(
+                                "tcp", JSONArray().put(
+                                    JSONObject()
+                                        .put("type", "fragment")
+                                        .put(
+                                            "settings", JSONObject()
+                                                .put("packets", "tlshello")
+                                                .put("lengths", JSONArray().put("10-20"))
+                                                .put("delays", JSONArray().put("10-20"))
+                                        )
+                                )
+                            )
+                        )
+                    }
+                    break
+                }
+            }
+        }
+        return root.toString()
     }
 
     fun prepare(rawJson: String): String = prepare(JSONObject(rawJson)).toString()

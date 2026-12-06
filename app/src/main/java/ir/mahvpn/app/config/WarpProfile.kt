@@ -18,48 +18,81 @@ import org.json.JSONObject
  * if it is ever rate-limited, the app can move to per-device
  * registration without changing this profile's shape.
  *
- * Note on verification: `allowInsecure` is set because the MASQUE edge
- * uses a self-signed certificate whose public key could not be pinned
- * from our build environment; with allowInsecure on, Xray skips the
- * endpoint-key pin (see transport/internet/masque/warp.go in Xray-core:
- * "if tlsConfig.InsecureSkipVerify == true { return nil }"). The device
- * key authentication (mTLS) still applies. Pin the edge key in a future
- * update to remove this tradeoff.
+ * Note on verification: the shared fallback registration uses
+ * `allowInsecure`, because the MASQUE edge uses a self-signed certificate
+ * whose public key could not be pinned from our build environment; with
+ * allowInsecure on, Xray skips the endpoint-key pin (see
+ * transport/internet/masque/warp.go in Xray-core: "if
+ * tlsConfig.InsecureSkipVerify == true { return nil }"). A personal
+ * registration created in Settings (WarpRegistrar) reads the edge's real
+ * public key from the endpoint itself and pins it — no tradeoff there.
+ * Device-key authentication (mTLS) applies in both cases.
  */
+/** A WARP device registration: created by WarpRegistrar on-device, or
+ *  the shared built-in one when the user has not registered yet. */
+data class WarpRegistration(
+    val privateKeyB64: String,
+    val addressV4: String,
+    val addressV6: String,
+    val edgePublicKeyB64: String?
+)
+
 object WarpProfile {
 
     const val ENDPOINT_HOST = "162.159.198.2"
     const val ENDPOINT_PORT = 443
 
-    // Enrolled WARP device (P-256, tunnel_type=masque).
-    private const val PRIVATE_KEY_PKCS8_B64 =
-        "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgJc2blyHvwYfOj/Y61WQ7om6PoGbMCppu+ZvldbQd8KShRANCAAQurWLiGPlRKpmwbNxTaW33jHmC9OwNjn5iLcN+cnjOP/F+qtemdiDmKdldp+WMyusuUJVKS/6gNAuebmtHmfOd"
-    private const val ADDRESS_V4 = "172.16.0.2/32"
-    private const val ADDRESS_V6 = "2606:4700:110:8809:d246:50da:5449:2cc5/128"
+    // Shared fallback registration (P-256, tunnel_type=masque), used until
+    // the user creates their own from Settings.
+    private val SHARED = WarpRegistration(
+        privateKeyB64 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgJc2blyHvwYfOj/Y61WQ7om6PoGbMCppu+ZvldbQd8KShRANCAAQurWLiGPlRKpmwbNxTaW33jHmC9OwNjn5iLcN+cnjOP/F+qtemdiDmKdldp+WMyusuUJVKS/6gNAuebmtHmfOd",
+        addressV4 = "172.16.0.2/32",
+        addressV6 = "2606:4700:110:8809:d246:50da:5449:2cc5/128",
+        edgePublicKeyB64 = null
+    )
+
+    fun registrationFromJson(json: String): WarpRegistration? = runCatching {
+        if (json.isBlank()) return null
+        val obj = JSONObject(json)
+        WarpRegistration(
+            privateKeyB64 = obj.getString("privateKey"),
+            addressV4 = obj.getString("addressV4"),
+            addressV6 = obj.optString("addressV6"),
+            edgePublicKeyB64 = obj.optString("edgePublicKey").ifBlank { null }
+        )
+    }.getOrNull()
+
+    fun registrationToJson(reg: WarpRegistration): String = JSONObject()
+        .put("privateKey", reg.privateKeyB64)
+        .put("addressV4", reg.addressV4)
+        .put("addressV6", reg.addressV6)
+        .put("edgePublicKey", reg.edgePublicKeyB64 ?: "")
+        .toString()
 
     /** The WARP/MASQUE entry shown pinned at the top of the server list. */
-    fun asSavedConfig(): SavedConfig {
+    fun asSavedConfig(registration: WarpRegistration? = null): SavedConfig {
+        val reg = registration ?: SHARED
+        val addresses = JSONArray().put(reg.addressV4)
+        if (reg.addressV6.isNotBlank()) addresses.put(reg.addressV6)
+        val warp = JSONObject()
+            .put("privateKey", reg.privateKeyB64)
+            .put("address", addresses)
+        val tls = JSONObject()
+            .put("serverName", "consumer-masque.cloudflareclient.com")
+            .put("alpn", JSONArray().put("h2"))
+        if (reg.edgePublicKeyB64 != null) {
+            // Pin the real edge key (read from the edge by WarpRegistrar):
+            // full verification, no insecure fallback.
+            warp.put("publicKey", reg.edgePublicKeyB64)
+        } else {
+            tls.put("allowInsecure", true)
+        }
         val stream = JSONObject()
             .put("network", "masque")
             .put("method", "masque")
-            .put(
-                "masqueSettings", JSONObject().put(
-                    "warp", JSONObject()
-                        .put("privateKey", PRIVATE_KEY_PKCS8_B64)
-                        .put(
-                            "address", JSONArray()
-                                .put(ADDRESS_V4)
-                                .put(ADDRESS_V6)
-                        )
-                )
-            )
+            .put("masqueSettings", JSONObject().put("warp", warp))
             .put("security", "tls")
-            .put(
-                "tlsSettings", JSONObject()
-                    .put("serverName", "consumer-masque.cloudflareclient.com")
-                    .put("alpn", JSONArray().put("h2"))
-                    .put("allowInsecure", true)
-            )
+            .put("tlsSettings", tls)
 
         val outbound = JSONObject()
             .put("protocol", "masque")

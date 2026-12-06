@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.0 — 2026-12-06
+
+- **Geo databases, fixed for good**: geoip/geosite are now extracted
+  atomically (temp file + verified byte count + rename) with a size
+  marker, and re-copied automatically when damaged. (v1.1.0's plain copy
+  could leave a truncated geosite.dat behind; every config then failed
+  with "EOF".)
+- **A geo rule can never kill a config again**: rules are only added —
+  and, at connect time, only kept — when their database is usable.
+- **Connection phases**: the Home screen shows the live phase
+  (connecting → tunnel → final check) instead of a silent button.
+- **Diagnostics card** (Settings): geo database health, self-test
+  verdict, rolling core/service log, and a one-tap copyable report.
+- **Personal WARP registration**: create your own Cloudflare WARP
+  device for the MASQUE entry right on the phone (key never leaves the
+  device); the edge's real public key is read from the endpoint and
+  pinned, replacing the insecure fallback for personal registrations.
+- **Fragment toggle**: MahsaNG-style FinalMask TCP fragmentation for
+  TLS/Reality handshakes (Settings → Advanced).
+- **Kill switch + auto-reconnect**: optional block-all TUN on
+  unexpected drops, session restore after process death and reboot.
+- **Per-app split tunneling**: choose apps that bypass the VPN.
+- **UI polish**: live traffic sparkline, signal bars on ping badges,
+  skeleton placeholders while the server list loads.
+
 ## 1.1.0 — Tunnel Fix + WARP over MASQUE
 
 ### Fixes

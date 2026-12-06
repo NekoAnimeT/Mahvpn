@@ -12,20 +12,28 @@ android {
         applicationId = "ir.mahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.0.0-alpha"
+        versionCode = 21
+        versionName = "2.0.1"
     }
 
-    // Release signing comes from CI secrets (env vars). Local builds without
-    // the env vars simply stay unsigned/debug-signed as before.
+    // Prefer CI secrets; fall back to local mahvpn-release.jks if present.
+    // Generate once:
+    //   keytool -genkey -v -keystore mahvpn-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mahvpn
     val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
-    if (releaseStorePassword != null) {
+        ?: System.getenv("MAHVPN_STORE_PASSWORD")
+    val localJks = file("mahvpn-release.jks")
+    val ciJks = file("release.keystore")
+    if (releaseStorePassword != null && (localJks.exists() || ciJks.exists())) {
         signingConfigs {
             create("release") {
-                storeFile = file("release.keystore")
+                storeFile = if (localJks.exists()) localJks else ciJks
                 storePassword = releaseStorePassword
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                    ?: System.getenv("MAHVPN_KEY_ALIAS")
+                    ?: "mahvpn"
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                    ?: System.getenv("MAHVPN_KEY_PASSWORD")
+                    ?: releaseStorePassword
             }
         }
     }

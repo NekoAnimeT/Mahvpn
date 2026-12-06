@@ -64,3 +64,15 @@ distributed under its own license (see the AndroidLibXrayLite project).
 - No logs, no analytics, no accounts.
 - Open source end to end.
 - Only permissions a VPN client needs are requested.
+
+## Release signing (Play Protect)
+
+```bash
+keytool -genkey -v -keystore app/mahvpn-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mahvpn
+export MAHVPN_STORE_PASSWORD=...
+export MAHVPN_KEY_ALIAS=mahvpn
+export MAHVPN_KEY_PASSWORD=...
+./gradlew assembleRelease
+```
+
+Never commit the `.jks` file. Manifest avoids `QUERY_ALL_PACKAGES` / `REQUEST_INSTALL_PACKAGES`.

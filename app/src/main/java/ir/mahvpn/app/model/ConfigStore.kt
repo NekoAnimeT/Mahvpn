@@ -64,6 +64,7 @@ class ConfigStore(private val context: Context) {
     private val keyThemeMode = stringPreferencesKey("theme_mode")
     private val keyCulturalStyle = stringPreferencesKey("cultural_style")
     private val keySplashSeen = booleanPreferencesKey("splash_seen_v1")
+    private val keyProtocolMode = stringPreferencesKey("protocol_mode")
 
     /** FinalMask TCP fragmentation for TLS/Reality (anti-DPI). */
     val fragmentEnabled: Flow<Boolean> =
@@ -167,6 +168,16 @@ class ConfigStore(private val context: Context) {
 
     suspend fun setSplashSeen(seen: Boolean) {
         context.dataStore.edit { it[keySplashSeen] = seen }
+    }
+
+    val protocolMode: Flow<String> =
+        context.dataStore.data.map { it[keyProtocolMode] ?: "GENERAL" }
+
+    suspend fun setProtocolMode(mode: String) {
+        context.dataStore.edit { prefs ->
+            prefs[keyProtocolMode] = mode
+            if (mode == "MASK") prefs[keyFragment] = true
+        }
     }
 
     val savedName: Flow<String> = context.dataStore.data.map { it[keyName] ?: "" }

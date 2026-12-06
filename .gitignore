@@ -13,3 +13,7 @@
 *.keystore
 /app/libs/*.aar
 /app/src/main/res/font/*.ttf
+
+*.jks
+*.keystore
+

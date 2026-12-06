@@ -123,6 +123,12 @@ import ir.mahvpn.app.ui.theme.SurfaceElev
 import ir.mahvpn.app.ui.theme.Muted
 import ir.mahvpn.app.ui.components.GlassCard
 import ir.mahvpn.app.ui.components.PowerDial
+import ir.mahvpn.app.ui.screens.HomeScreen as NewHomeScreen
+import ir.mahvpn.app.ui.components.UnifiedBottomNav
+import ir.mahvpn.app.ui.components.BottomNavItem
+import ir.mahvpn.app.ui.screens.RoutingScreen
+import ir.mahvpn.app.ui.screens.ProtocolsScreen
+import ir.mahvpn.app.model.ProtocolMode
 import ir.mahvpn.app.ui.components.PremiumBottomNav
 import ir.mahvpn.app.ui.components.AppTab
 import ir.mahvpn.app.ui.components.cleanServerName
@@ -166,6 +172,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
             val culturalStr by configStore.culturalStyle.collectAsState(initial = "PERSEPOLIS")
+            val protocolModeStr by configStore.protocolMode.collectAsState(initial = "GENERAL")
             var showSplash by remember { mutableStateOf(true) }
 
             val themeMode = when (themeModeStr) {
@@ -217,7 +224,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { Home, Servers, Settings }
+private enum class Tab { Home, Servers, Routing, Settings }
 
 @Composable
 private fun HomeScreen(
@@ -250,6 +257,7 @@ private fun HomeScreen(
     val lastUpdate by configStore.lastUpdate.collectAsState(initial = "")
     val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
     val culturalStr by configStore.culturalStyle.collectAsState(initial = "PERSEPOLIS")
+    val protocolModeStr by configStore.protocolMode.collectAsState(initial = "GENERAL")
 
     var tab by remember { mutableStateOf(Tab.Home) }
     var fetching by remember { mutableStateOf(false) }
@@ -445,33 +453,50 @@ private fun HomeScreen(
                     label = "tab"
                 ) { current ->
                     when (current) {
-                        Tab.Home -> HomeTab(
-                            connected = connected,
-                            connecting = connecting || preparingWarp,
-                            phase = if (preparingWarp) {
-                                "در حال ساخت رجیستریشن WARP"
-                            } else {
-                                phase
-                            },
-                            speedHistory = speedHistory,
-                            paused = paused,
-                            stats = stats,
-                            connectedSince = connectedSince,
-                            configName = savedName,
-                            diag = diag,
-                            notice = fallbackNotice,
-                            canConnect = savedJson.isNotBlank(),
-                            lastError = lastError,
-                            onToggle = {
-                                when {
-                                    connected -> onDisconnect()
-                                    paused -> connectSelected()
-                                    savedJson.isNotBlank() -> connectSelected()
+                        Tab.Home -> {
+                            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+                            LaunchedEffect(connected) {
+                                while (connected) {
+                                    now = System.currentTimeMillis()
+                                    delay(1000)
                                 }
-                            },
-                            onPause = onPause,
-                            onOpenServers = { tab = Tab.Servers }
-                        )
+                            }
+                            val duration = if (connected && connectedSince > 0)
+                                formatDuration(now - connectedSince) else "00:00:00"
+                            NewHomeScreen(
+                                isConnected = connected,
+                                isConnecting = connecting || preparingWarp,
+                                durationText = duration,
+                                downSpeed = formatSpeed(stats.downloadSpeedBps),
+                                upSpeed = formatSpeed(stats.uploadSpeedBps),
+                                currentIp = stats.publicIp.orEmpty(),
+                                serverName = savedName,
+                                protocolTag = when (ProtocolMode.fromId(protocolModeStr)) {
+                                    ProtocolMode.MASK -> "MASK"
+                                    ProtocolMode.PSIPHON -> "Psiphon"
+                                    ProtocolMode.LANTERN -> "Lantern"
+                                    else -> "Xray"
+                                },
+                                pingMs = stats.pingMs.takeIf { it >= 0 }?.toInt(),
+                                themeMode = themeModeStr,
+                                onToggleTheme = {
+                                    val next = when (themeModeStr) {
+                                        "DARK" -> "LIGHT"
+                                        "LIGHT" -> "SYSTEM"
+                                        else -> "DARK"
+                                    }
+                                    scope.launch { configStore.setThemeMode(next) }
+                                },
+                                onToggleConnect = {
+                                    when {
+                                        connected -> onDisconnect()
+                                        paused -> connectSelected()
+                                        savedJson.isNotBlank() -> connectSelected()
+                                    }
+                                },
+                                onOpenServers = { tab = Tab.Servers }
+                            )
+                        }
                         Tab.Servers -> ServersTab(
                             servers = visibleServers,
                             pinnedServer = warpServer,
@@ -491,6 +516,14 @@ private fun HomeScreen(
                                 scope.launch { configStore.save(server.name, server.json) }
                                 tab = Tab.Home
                             }
+                        )
+                        Tab.Routing -> ProtocolsScreen(
+                            selected = ProtocolMode.fromId(protocolModeStr),
+                            onSelect = { mode ->
+                                scope.launch { configStore.setProtocolMode(mode.id) }
+                            },
+                            psiphonReady = false,
+                            lanternReady = false
                         )
                         Tab.Settings -> SettingsTab(
                             importText = importText,
@@ -538,7 +571,30 @@ private fun HomeScreen(
                     }
                 }
             }
-            BottomNav(tab = tab, onSelect = { tab = it })
+            val navItems = listOf(
+                BottomNavItem("home", "خانه", Icons.Rounded.Home),
+                BottomNavItem("servers", "سرورها", Icons.Rounded.Public),
+                BottomNavItem("protocols", "پروتکل", Icons.Rounded.AltRoute),
+                BottomNavItem("settings", "تنظیمات", Icons.Rounded.Settings)
+            )
+            val route = when (tab) {
+                Tab.Home -> "home"
+                Tab.Servers -> "servers"
+                Tab.Routing -> "protocols"
+                Tab.Settings -> "settings"
+            }
+            UnifiedBottomNav(
+                items = navItems,
+                currentRoute = route,
+                onSelect = { r ->
+                    tab = when (r) {
+                        "servers" -> Tab.Servers
+                        "protocols" -> Tab.Routing
+                        "settings" -> Tab.Settings
+                        else -> Tab.Home
+                    }
+                }
+            )
         }
     }
 }
@@ -1584,13 +1640,12 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick
 // ---------------------------------------------------------------- helpers
 
 private fun formatDuration(ms: Long): String {
-    if (ms <= 0) return "00:00"
+    if (ms <= 0) return "00:00:00"
     val totalSec = ms / 1000
     val h = totalSec / 3600
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
-    return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
-    else String.format("%02d:%02d", m, s)
+    return String.format("%02d:%02d:%02d", h, m, s)
 }
 
 private fun formatBytes(bytes: Long): String {

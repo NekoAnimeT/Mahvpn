@@ -8,8 +8,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Limited package visibility for split-tunnel app list (no QUERY_ALL_PACKAGES) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="MahVPN"
@@ -18,15 +27,14 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- Our VpnService: creates the TUN interface and hands its fd plus the
-             Xray JSON config to the Xray core (see vpn/MahVpnService.kt). -->
         <service
             android:name=".vpn.MahVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
@@ -40,7 +48,6 @@
                 android:value="vpn" />
         </service>
 
-        <!-- Restores the session after reboot when auto-reconnect is on. -->
         <receiver
             android:name=".vpn.BootReceiver"
             android:exported="false">

@@ -88,8 +88,29 @@ class LibXrayEngine(
     private fun initEnvOnce() {
         if (envInitialized) return
         Seq.setContext(context.applicationContext)
+        ensureGeoAssets()
         Libv2ray.initCoreEnv(context.filesDir.absolutePath, xudpBaseKey())
         envInitialized = true
+    }
+
+    /**
+     * The core looks for geoip.dat / geosite.dat in the directory passed to
+     * initCoreEnv (the app's filesDir), but nothing extracts them there:
+     * the files sit in the APK's assets (merged from the core AAR). Without
+     * this copy, any config that references geoip:/geosite: rules fails to
+     * parse with "failed to open geoip.dat: no such file or directory" and
+     * the tunnel never starts. Copy them once, before the core initializes.
+     */
+    private fun ensureGeoAssets() {
+        for (name in listOf("geoip.dat", "geosite.dat")) {
+            val dest = java.io.File(context.filesDir, name)
+            if (dest.exists() && dest.length() > 0) continue
+            runCatching {
+                context.assets.open(name).use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
     }
 
     /**

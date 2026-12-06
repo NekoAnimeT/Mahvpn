@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.mahvpn.app.config.ShareLinkParser
+import ir.mahvpn.app.config.WarpProfile
 import ir.mahvpn.app.data.GeoInfo
 import ir.mahvpn.app.data.GeoLocator
 import ir.mahvpn.app.data.SubscriptionFetcher
@@ -258,9 +259,16 @@ private fun HomeScreen(
         }
         pingsDone = true
     }
+    // Built-in Cloudflare WARP over MASQUE (the pinned server).
+    val warpServer = remember { WarpProfile.asSavedConfig() }
+    LaunchedEffect(warpServer) {
+        if (warpServer.json !in pings) {
+            pings[warpServer.json] = tcpPing(warpServer.host, warpServer.port)
+        }
+    }
     LaunchedEffect(pingsDone, servers, savedJson) {
         if (pingsDone && servers.isNotEmpty()) {
-            val currentAlive = servers.any {
+            val currentAlive = savedJson == warpServer.json || servers.any {
                 it.json == savedJson && (pings[it.json] ?: -1L) >= 0
             }
             if (!currentAlive) {
@@ -325,6 +333,7 @@ private fun HomeScreen(
                         )
                         Tab.Servers -> ServersTab(
                             servers = visibleServers,
+                            pinnedServer = warpServer,
                             totalCount = servers.size,
                             pingsDone = pingsDone,
                             savedJson = savedJson,
@@ -587,6 +596,7 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun ServersTab(
     servers: List<SavedConfig>,
+    pinnedServer: SavedConfig,
     totalCount: Int,
     pingsDone: Boolean,
     savedJson: String,
@@ -632,6 +642,15 @@ private fun ServersTab(
         fetchError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
+        // built-in WARP over MASQUE, always available above the list
+        Text("اتصال داخلی", color = Faint, fontSize = 11.5.sp)
+        ServerCard(
+            server = pinnedServer,
+            selected = pinnedServer.json == savedJson,
+            ping = pings[pinnedServer.json],
+            geo = null,
+            onClick = { onSelect(pinnedServer) }
+        )
         Text(
             when {
                 totalCount == 0 -> ""
@@ -811,7 +830,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "نسخه ۱.۰.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۱.۱.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))

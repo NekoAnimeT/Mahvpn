@@ -101,7 +101,11 @@ class MahVpnService : VpnService() {
                         )
                         val place = listOfNotNull(geo?.country, geo?.city)
                             .filter { it.isNotBlank() }.joinToString(" · ")
-                        _diag.value = "تونل برقرار است · خروجی: $place"
+                        // Honest wording: this check goes through the local
+                        // SOCKS inbound, so it proves the proxy/server path,
+                        // not the TUN path. The real TUN test is still
+                        // opening a site in another app (e.g. the browser).
+                        _diag.value = "پروکسی برقرار است · خروجی: $place"
                     }
                 }
             } catch (e: Exception) {

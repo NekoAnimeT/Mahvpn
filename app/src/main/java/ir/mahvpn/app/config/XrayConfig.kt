@@ -114,6 +114,15 @@ object XrayConfig {
             "settings", JSONObject()
                 .put("name", "mahvpn0")
                 .put("mtu", 1500)
+                // Gateway is what gives Xray's own TUN stack a local address:
+                // the stack takes the first IPv4 gateway + 1, i.e. 10.0.0.2 —
+                // exactly the address VpnService.Builder assigns to the TUN
+                // interface in MahVpnService. Without it, the official docs
+                // say Xray assigns no address on Linux/Android, so the core
+                // starts and the SOCKS inbound works, but no packet coming
+                // in through the TUN fd can ever be answered — the "connected
+                // but no site opens" symptom seen in v0.7–v1.0.0.
+                .put("gateway", org.json.JSONArray().put("10.0.0.1/30"))
         )
         .put(
             "sniffing", JSONObject()

@@ -109,7 +109,6 @@ import ir.mahvpn.app.ui.theme.MahVpnTheme
 import ir.mahvpn.app.ui.theme.ThemeMode
 import ir.mahvpn.app.ui.theme.CulturalStyle
 import ir.mahvpn.app.ui.components.SplashScreen
-import ir.mahvpn.app.ui.components.AnimatedSplashScreen
 import ir.mahvpn.app.ui.components.CulturalBackground
 import ir.mahvpn.app.ui.theme.LocalMahColors
 
@@ -187,10 +186,9 @@ class MainActivity : ComponentActivity() {
             MahVpnTheme(themeMode = themeMode) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     if (showSplash) {
-                        AnimatedSplashScreen(onInitializationComplete = { showSplash = false })
+                        SplashScreen(onFinished = { showSplash = false })
                     } else {
-                        Box(Modifier.fillMaxSize()) {
-                            CulturalBackground(style = cultural)
+                        CulturalBackground(Modifier.fillMaxSize()) {
                             HomeScreen(
                                 configStore = configStore,
                                 onConnect = { name, json -> requestConnect(name, json) },
@@ -657,9 +655,13 @@ private fun HomeTab(
             }
         }
 
-        PowerDial(connected = connected, enabled = canConnect || connected || paused) {
-            onToggle()
-        }
+        PowerDial(
+            isConnected = connected,
+            isConnecting = connecting,
+            onClick = {
+                if (canConnect || connected || paused) onToggle()
+            }
+        )
 
         Text(
             when {

@@ -1,36 +1,25 @@
 package ir.mahvpn.app.ui.components
 
-import androidx.compose.animation.core.EaseOutQuad
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -38,127 +27,151 @@ import androidx.compose.ui.unit.sp
 import ir.mahvpn.app.R
 import kotlinx.coroutines.delay
 
-/**
- * Cinematic entry splash (uNetwork-style).
- * Uses only the user-provided Persepolis reconstruction.
- * 3 seconds → gentle zoom + fade/slide of title → enter app.
- */
 @Composable
-fun AnimatedSplashScreen(
-    onInitializationComplete: () -> Unit
+fun SplashScreen(
+    onFinished: () -> Unit
 ) {
-    var startAnimation by remember { mutableStateOf(false) }
+    var startAnim by remember { mutableStateOf(false) }
 
-    val bgScale by animateFloatAsState(
-        targetValue = if (startAnimation) 1.08f else 1.0f,
-        animationSpec = tween(durationMillis = 3500, easing = LinearOutSlowInEasing),
-        label = "bgScale"
+    val scale by animateFloatAsState(
+        targetValue = if (startAnim) 1.09f else 1.0f,
+        animationSpec = tween(durationMillis = 5200, easing = LinearOutSlowInEasing),
+        label = "splashScale"
     )
 
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = tween(durationMillis = 1200, delayMillis = 400, easing = EaseOutQuad),
-        label = "contentAlpha"
+    val textAlpha by animateFloatAsState(
+        targetValue = if (startAnim) 1f else 0f,
+        animationSpec = tween(durationMillis = 1200, delayMillis = 300),
+        label = "textAlpha"
     )
-    val contentOffsetY by animateDpAsState(
-        targetValue = if (startAnimation) 0.dp else 40.dp,
-        animationSpec = tween(durationMillis = 1200, delayMillis = 400, easing = EaseOutQuad),
-        label = "contentOffsetY"
+
+    val slideUp by animateDpAsState(
+        targetValue = if (startAnim) 0.dp else 28.dp,
+        animationSpec = tween(durationMillis = 1200, delayMillis = 300, easing = FastOutSlowInEasing),
+        label = "slideUp"
     )
 
     LaunchedEffect(Unit) {
-        startAnimation = true
-        delay(3000)
-        onInitializationComplete()
+        startAnim = true
+        delay(5000L) // تغییر به ۵ ثانیه
+        onFinished()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF12151C))
+            .background(Color(0xFF0E1117))
     ) {
         Image(
             painter = painterResource(id = R.drawable.splash_bg),
             contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .scale(bgScale),
-            contentScale = ContentScale.Crop
+                .scale(scale)
         )
 
+        // گرادینت سینمایی برای خوانایی کامل لوگو
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.4f),
-                            Color.Black.copy(alpha = 0.9f)
+                            Color.Black.copy(alpha = 0.15f),
+                            Color.Black.copy(alpha = 0.55f),
+                            Color(0xFF0E1117).copy(alpha = 0.96f)
                         ),
-                        startY = 400f
+                        startY = 350f
                     )
                 )
         )
 
         Column(
             modifier = Modifier
-                .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .offset(y = (-60).dp)
-                .padding(horizontal = 24.dp)
-                .alpha(contentAlpha)
-                .offset(y = contentOffsetY),
+                .padding(bottom = 72.dp, start = 24.dp, end = 24.dp)
+                .alpha(textAlpha)
+                .offset(y = slideUp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // لوگوی تایپوگرافی MahVPN با گرادینت طلایی و سایه لوکس
             Text(
-                text = "mahvpn",
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 42.sp,
-                    color = Color(0xFFFDE68A)
+                text = "MahVPN",
+                style = TextStyle(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 46.sp,
+                    letterSpacing = 3.sp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFFFFF3C4), // طلایی روشن
+                            Color(0xFFF59E0B), // طلایی کهربایی
+                            Color(0xFFD97706)  // طلایی عمیق
+                        )
+                    ),
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.75f),
+                        offset = Offset(0f, 6f),
+                        blurRadius = 14f
+                    )
                 ),
                 textAlign = TextAlign.Center
             )
 
+            // خط تزیینی فیروزه‌ای-طلایی زیر لوگو
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .width(96.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF2DD4BF),
+                                Color(0xFFF59E0B),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+
             Text(
-                text = "ماه‌وی‌پی‌ان",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 26.sp,
-                    color = Color(0xFFEFECE6)
+                text = "مـاه وی‌پی‌ان",
+                style = TextStyle(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    letterSpacing = 1.5.sp,
+                    color = Color(0xFFF5F5F4)
                 ),
-                modifier = Modifier.padding(top = 4.dp),
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "پرسرعت · امن · متن‌باز",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                text = "پرسرعت  •  امن  •  متن‌باز",
+                style = TextStyle(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
                     color = Color(0xFF2DD4BF)
                 ),
                 textAlign = TextAlign.Center
             )
 
             Text(
-                text = "Fast · Secure · Open-Source",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    color = Color(0xFFA8A29E)
+                text = "FAST  •  SECURE  •  OPEN-SOURCE",
+                style = TextStyle(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp,
+                    letterSpacing = 2.sp,
+                    color = Color(0xFF9CA3AF)
                 ),
                 modifier = Modifier.padding(top = 4.dp),
                 textAlign = TextAlign.Center
             )
         }
     }
-}
-
-/** Backward-compatible alias used by older call sites. */
-@Composable
-fun SplashScreen(onFinished: () -> Unit) {
-    AnimatedSplashScreen(onInitializationComplete = onFinished)
 }

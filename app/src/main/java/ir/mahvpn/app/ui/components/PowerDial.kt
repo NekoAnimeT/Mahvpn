@@ -1,189 +1,193 @@
 package ir.mahvpn.app.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
-import ir.mahvpn.app.ui.theme.LocalMahColors
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
 
-/**
- * Connection dial — double geometric ring inspired by girih / stonework.
- * Color shifts from stone gray to turquoise when connected. No neon glow.
- */
 @Composable
 fun PowerDial(
-    connected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
+    isConnected: Boolean,
+    isConnecting: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val c = LocalMahColors.current
-    val infinite = rememberInfiniteTransition(label = "dial")
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val surface = MaterialTheme.colorScheme.surfaceVariant
 
-    val rotation by infinite.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "dialAnim")
+
+    val slowRotation by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            tween(42000, easing = LinearEasing),
-            RepeatMode.Restart
+            animation = tween(durationMillis = if (isConnecting) 4000 else 24000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "rot"
+        label = "slowRotation"
     )
-    val breath by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.05f,
         animationSpec = infiniteRepeatable(
-            tween(3400, easing = LinearEasing),
-            RepeatMode.Reverse
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "breath"
+        label = "pulseScale"
     )
-    val scale by animateFloatAsState(
-        targetValue = if (connected) 1f else 0.97f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "scale"
+
+    val coreColor by animateColorAsState(
+        targetValue = when {
+            isConnected -> primary
+            isConnecting -> secondary
+            else -> surface
+        },
+        animationSpec = tween(450),
+        label = "coreColor"
     )
-    val burst = remember { Animatable(1f) }
-    LaunchedEffect(connected) {
-        if (connected) {
-            burst.snapTo(0f)
-            burst.animateTo(1f, tween(2000, easing = LinearEasing))
-        }
-    }
-    val particles = remember {
-        List(14) {
-            Triple(
-                Random(40 + it).nextFloat() * 360f,
-                105f + Random(9 + it).nextFloat() * 85f,
-                1.1f + Random(11 + it).nextFloat() * 1.8f
-            )
-        }
-    }
 
-    val ringColor = if (connected) c.primary else c.line
-    val ringAlpha = if (connected) 0.65f else 0.35f
-
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-
-                // soft breath (very subtle, not neon)
-                drawCircle(
-                    color = c.primary.copy(alpha = 0.03f + breath * 0.04f),
-                    radius = (108f + breath * 8f).dp.toPx(),
-                    center = Offset(cx, cy)
-                )
-                // outer thin stone ring
-                drawCircle(
-                    color = c.line,
-                    radius = 114.dp.toPx(),
-                    center = Offset(cx, cy),
-                    style = Stroke(1.1.dp.toPx())
-                )
-                // rotating dashed geometric ring
-                withTransform({ rotate(rotation, Offset(cx, cy)) }) {
-                    drawCircle(
-                        color = ringColor.copy(alpha = ringAlpha),
-                        radius = 98.dp.toPx(),
-                        center = Offset(cx, cy),
-                        style = Stroke(
-                            width = 1.4.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(
-                                floatArrayOf(4.dp.toPx(), 11.dp.toPx())
-                            )
-                        )
-                    )
-                }
-                // inner solid thin ring
-                drawCircle(
-                    color = c.line.copy(alpha = 0.8f),
-                    radius = 84.dp.toPx(),
-                    center = Offset(cx, cy),
-                    style = Stroke(0.9.dp.toPx())
-                )
-                // soft particle burst on connect
-                if (burst.value < 1f) {
-                    val t = burst.value
-                    val ease = 1f - (1f - t) * (1f - t)
-                    particles.forEach { (angle, dist, r) ->
-                        val rad = Math.toRadians(angle.toDouble())
-                        val d = (dist * ease).dp.toPx()
-                        drawCircle(
-                            color = c.primary.copy(alpha = (1f - t) * 0.45f),
-                            radius = r.dp.toPx(),
-                            center = Offset(
-                                cx + (cos(rad) * d).toFloat(),
-                                cy + (sin(rad) * d).toFloat()
-                            )
-                        )
-                    }
-                }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(230.dp)
+    ) {
+        // لایه ۱: نقوش هندسی شمسه هشت‌پر ایرانی
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .rotate(if (isConnected || isConnecting) slowRotation else 0f)
+        ) {
+            val stroke = 1.8.dp.toPx()
+            val geomColor = when {
+                isConnected -> primary.copy(alpha = 0.45f)
+                isConnecting -> secondary.copy(alpha = 0.55f)
+                else -> secondary.copy(alpha = 0.25f)
             }
 
+            // دایره محیطی ظریف
+            drawCircle(
+                color = geomColor,
+                radius = size.minDimension * 0.47f,
+                style = Stroke(width = stroke)
+            )
+
+            // مربع اول شمسه
+            val side = size.minDimension * 0.65f
+            val offset = Offset((size.width - side) / 2f, (size.height - side) / 2f)
+            drawRect(
+                color = geomColor,
+                topLeft = offset,
+                size = Size(side, side),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+
+        // لایه ۲: مربع دوم با چرخش معکوس (تکمیل ستاره هشت‌پر)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .rotate(45f - if (isConnected || isConnecting) slowRotation else 0f)
+        ) {
+            val stroke = 1.8.dp.toPx()
+            val geomColor = when {
+                isConnected -> primary.copy(alpha = 0.35f)
+                isConnecting -> secondary.copy(alpha = 0.4f)
+                else -> primary.copy(alpha = 0.2f)
+            }
+
+            val side = size.minDimension * 0.65f
+            val offset = Offset((size.width - side) / 2f, (size.height - side) / 2f)
+            drawRect(
+                color = geomColor,
+                topLeft = offset,
+                size = Size(side, side),
+                style = Stroke(width = stroke)
+            )
+        }
+
+        // لایه ۳: حلقه پالس ملایم هنگام اتصال یا برقراری ارتباط
+        if (isConnected || isConnecting) {
             Box(
-                Modifier
-                    .size(120.dp)
-                    .scale(scale)
+                modifier = Modifier
+                    .size((148 * pulseScale).dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            listOf(c.surfaceElev, c.surface, c.surfaceSoft)
+                            colors = listOf(
+                                coreColor.copy(alpha = 0.25f),
+                                Color.Transparent
+                            )
                         )
                     )
-                    .border(
-                        1.2.dp,
-                        if (connected) c.primary.copy(alpha = 0.7f) else c.line,
-                        CircleShape
+            )
+        }
+
+        // دکمه مرکزی سه بعدی با حاشیه فلزی طلایی/فیروزه‌ای
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(126.dp)
+                .shadow(elevation = 12.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        colors = if (isConnected || isConnecting) {
+                            listOf(coreColor, coreColor.copy(alpha = 0.82f))
+                        } else {
+                            listOf(
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
                     )
-                    .clickable(enabled = enabled) { onClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.PowerSettingsNew,
-                    contentDescription = "اتصال",
-                    tint = if (connected) c.primary else c.onBg,
-                    modifier = Modifier.size(40.dp)
                 )
-            }
+                .border(
+                    width = 2.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            secondary.copy(alpha = 0.7f),
+                            primary.copy(alpha = 0.7f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PowerSettingsNew,
+                contentDescription = "اتصال",
+                tint = if (isConnected || isConnecting) Color.White else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(50.dp)
+            )
         }
     }
 }

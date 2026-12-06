@@ -129,8 +129,6 @@ import ir.mahvpn.app.ui.components.BottomNavItem
 import ir.mahvpn.app.ui.screens.RoutingScreen
 import ir.mahvpn.app.ui.screens.ProtocolsScreen
 import ir.mahvpn.app.model.ProtocolMode
-import ir.mahvpn.app.ui.components.PremiumBottomNav
-import ir.mahvpn.app.ui.components.AppTab
 import ir.mahvpn.app.ui.components.cleanServerName
 import ir.mahvpn.app.ui.components.formatDuration as fmtDuration
 import ir.mahvpn.app.ui.components.formatSpeed as fmtSpeed
@@ -1580,62 +1578,6 @@ private fun GlassCard(
     Box(m) { content() }
 }
 
-@Composable
-private fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
-    // floating soft bar, detached from the screen edges
-    Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .shadow(
-                    20.dp, RoundedCornerShape(28.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.45f),
-                    spotColor = Color.Black.copy(alpha = 0.55f)
-                )
-                .background(SurfaceCard, RoundedCornerShape(26.dp))
-                .border(1.dp, Line, RoundedCornerShape(26.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround
-        ) {
-            NavItem(Icons.Outlined.Home, "خانه", tab == Tab.Home) { onSelect(Tab.Home) }
-            NavItem(Icons.Outlined.Public, "سرورها", tab == Tab.Servers) { onSelect(Tab.Servers) }
-            NavItem(Icons.Outlined.Settings, "تنظیمات", tab == Tab.Settings) { onSelect(Tab.Settings) }
-        }
-    }
-}
-
-@Composable
-private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null
-        ) { onClick() }
-            .padding(horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            Modifier
-                .background(
-                    if (selected) SurfaceSoft else Color.Transparent,
-                    RoundedCornerShape(50)
-                )
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon, contentDescription = label,
-                tint = if (selected) Teal else Faint,
-                modifier = Modifier.size(21.dp)
-            )
-        }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            label,
-            color = if (selected) Mist else Faint,
-            fontSize = 10.5.sp
-        )
-    }
-}
 
 // ---------------------------------------------------------------- helpers
 

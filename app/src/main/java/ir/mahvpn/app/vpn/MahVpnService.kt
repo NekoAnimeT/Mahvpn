@@ -325,7 +325,9 @@ class MahVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        disconnect()
+        // pause() already tears the tunnel down. Do not clear the paused UI state
+        // as stopSelf() destroys the service; a later connect clears it.
+        if (!_paused.value) disconnect()
         super.onDestroy()
     }
 

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -70,12 +71,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -523,14 +526,10 @@ private fun HomeScreen(
     Box(
         Modifier.fillMaxSize().background(Ink)
     ) {
-        // very soft ambient light at the top
-        Box(
-            Modifier.fillMaxWidth().height(340.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Teal.copy(alpha = 0.055f), Color.Transparent)
-                    )
-                )
+        // drifting aurora light behind every tab
+        ir.mahvpn.app.ui.components.AuroraBackdrop(
+            Modifier.fillMaxSize(),
+            intensity = if (connected) 1.1f else .7f
         )
         if (warpCreatedNotice) {
             AlertDialog(
@@ -581,8 +580,8 @@ private fun HomeScreen(
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        (fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 14 })
-                            .togetherWith(fadeOut(tween(180)))
+                        (fadeIn(tween(380)) + slideInVertically(tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 12 })
+                            .togetherWith(fadeOut(tween(160)))
                     },
                     label = "tab"
                 ) { current ->
@@ -600,6 +599,14 @@ private fun HomeScreen(
                             NewHomeScreen(
                                 isConnected = connected,
                                 isConnecting = connecting || preparingWarp,
+                                isPaused = paused,
+                                phase = phase,
+                                error = lastError,
+                                notice = fallbackNotice,
+                                diagnostic = diag,
+                                downloaded = formatBytes(stats.downloadTotalBytes),
+                                uploaded = formatBytes(stats.uploadTotalBytes),
+                                onPause = onPause,
                                 durationText = duration,
                                 downSpeed = formatSpeed(stats.downloadSpeedBps),
                                 upSpeed = formatSpeed(stats.uploadSpeedBps),
@@ -621,6 +628,7 @@ private fun HomeScreen(
                                     ProtocolMode.GENERAL -> "Xray"
                                 },
                                 pingMs = stats.pingMs.takeIf { it >= 0 }?.toInt(),
+                                speedHistory = speedHistory.toList(),
                                 themeMode = themeModeStr,
                                 onToggleTheme = {
                                     val next = when (themeModeStr) {
@@ -1067,6 +1075,21 @@ private fun ServersTab(
     onRefresh: () -> Unit,
     onSelect: (SavedConfig) -> Unit
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val refreshSpin = rememberInfiniteTransition(label = "refreshSpin")
+    val spinAngle by refreshSpin.animateFloat(
+        0f, 360f,
+        infiniteRepeatable(tween(1100, easing = LinearEasing)),
+        label = "refreshAngle"
+    )
+    val term = query.trim()
+    fun matches(server: SavedConfig): Boolean {
+        val geo = geos[server.host]
+        return term.isBlank() || listOf(server.name, server.host, server.protocol,
+            geo?.country.orEmpty(), geo?.city.orEmpty()).any { it.contains(term, ignoreCase = true) }
+    }
+    val filteredServers = servers.filter(::matches)
+    val filteredPinned = pinnedServer?.takeIf(::matches)
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -1075,7 +1098,7 @@ private fun ServersTab(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("سرورها", color = Mist, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Text("سرورها", color = Mist, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 if (lastUpdate.isNotBlank()) {
                     Text("آخرین به‌روزرسانی: $lastUpdate", color = Faint, fontSize = 11.sp)
                 }
@@ -1088,7 +1111,10 @@ private fun ServersTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Outlined.Refresh, contentDescription = null,
-                        tint = Mist, modifier = Modifier.size(15.dp)
+                        tint = Mist,
+                        modifier = Modifier.size(15.dp).then(
+                            if (fetching) Modifier.graphicsLayer { rotationZ = spinAngle } else Modifier
+                        )
                     )
                     Spacer(Modifier.padding(horizontal = 3.dp))
                     Text(
@@ -1098,21 +1124,37 @@ private fun ServersTab(
                 }
             }
         }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            label = { Text("جست‌وجوی سرور") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    androidx.compose.material3.IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن جست‌وجو")
+                    }
+                }
+            }
+        )
         fetchError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
         // Built-in WARP over MASQUE sits above the list only in General
         // mode; in MASQUE mode it is the connection itself (on Home),
         // and it no longer appears inside the server list.
-        if (pinnedServer != null) {
-            Text("اتصال داخلی", color = Faint, fontSize = 11.5.sp)
+        if (filteredPinned != null) {
+            Text("اتصال داخلی", color = Faint, fontSize = 12.sp)
             ServerCard(
-                server = pinnedServer,
-                selected = pinnedServer.json == savedJson,
-                ping = pings[pinnedServer.json],
+                server = filteredPinned,
+                selected = filteredPinned.json == savedJson,
+                ping = pings[filteredPinned.json],
                 geo = null,
-                lastOk = serverHealth[pinnedServer.name],
-                onClick = { onSelect(pinnedServer) }
+                lastOk = serverHealth[filteredPinned.name],
+                onClick = { onSelect(filteredPinned) }
             )
         }
         Text(
@@ -1124,47 +1166,31 @@ private fun ServersTab(
             },
             color = Faint, fontSize = 11.5.sp
         )
-        if (servers.isEmpty()) {
+        if (term.isNotBlank() && filteredServers.isEmpty() && filteredPinned == null && (servers.isNotEmpty() || pinnedServer != null)) {
+            Text("سروری با این عبارت پیدا نشد؛ عبارت دیگری را امتحان کنید.", color = Faint, fontSize = 13.sp)
+        } else if (servers.isEmpty() && !(term.isNotBlank() && filteredPinned != null)) {
             if (fetching) {
-                // skeleton placeholders while the list loads
-                val pulse = rememberInfiniteTransition(label = "skeleton")
-                val alpha by pulse.animateFloat(
-                    initialValue = 0.35f, targetValue = 0.75f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(900), repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "skeletonAlpha"
-                )
-                repeat(3) {
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier.size(38.dp)
-                                    .background(
-                                        SurfaceSoft.copy(alpha = alpha),
-                                        RoundedCornerShape(12.dp)
+                // shimmer skeletons while the list loads
+                repeat(3) { i ->
+                    ir.mahvpn.app.ui.components.EnterAnimated(index = i) {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ir.mahvpn.app.ui.components.ShimmerBlock(
+                                    Modifier.size(38.dp), corner = 12.dp
+                                )
+                                Spacer(Modifier.padding(horizontal = 6.dp))
+                                Column(Modifier.weight(1f)) {
+                                    ir.mahvpn.app.ui.components.ShimmerBlock(
+                                        Modifier.fillMaxWidth(0.55f).height(12.dp), corner = 6.dp
                                     )
-                            )
-                            Spacer(Modifier.padding(horizontal = 6.dp))
-                            Column(Modifier.weight(1f)) {
-                                Box(
-                                    Modifier.fillMaxWidth(0.55f).height(12.dp)
-                                        .background(
-                                            SurfaceSoft.copy(alpha = alpha),
-                                            RoundedCornerShape(6.dp)
-                                        )
-                                )
-                                Spacer(Modifier.height(7.dp))
-                                Box(
-                                    Modifier.fillMaxWidth(0.35f).height(9.dp)
-                                        .background(
-                                            SurfaceSoft.copy(alpha = alpha),
-                                            RoundedCornerShape(5.dp)
-                                        )
-                                )
+                                    Spacer(Modifier.height(7.dp))
+                                    ir.mahvpn.app.ui.components.ShimmerBlock(
+                                        Modifier.fillMaxWidth(0.35f).height(9.dp), corner = 5.dp
+                                    )
+                                }
                             }
                         }
                     }
@@ -1180,15 +1206,17 @@ private fun ServersTab(
                 color = Faint, fontSize = 13.sp
             )
         } else {
-            servers.forEach { server ->
-                ServerCard(
-                    server = server,
-                    selected = server.json == savedJson,
-                    ping = pings[server.json],
-                    geo = geos[server.host],
-                    lastOk = serverHealth[server.name],
-                    onClick = { onSelect(server) }
-                )
+            filteredServers.forEachIndexed { i, server ->
+                ir.mahvpn.app.ui.components.EnterAnimated(index = i.coerceAtMost(8)) {
+                    ServerCard(
+                        server = server,
+                        selected = server.json == savedJson,
+                        ping = pings[server.json],
+                        geo = geos[server.host],
+                        lastOk = serverHealth[server.name],
+                        onClick = { onSelect(server) }
+                    )
+                }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -1229,14 +1257,27 @@ private fun ServerCard(
         modifier = Modifier.fillMaxWidth().scale(lift),
         onClick = onClick,
         interactionSource = interaction,
-        borderColor = if (selected) Teal.copy(alpha = 0.55f) else Line
+        borderColor = if (selected) Teal.copy(alpha = 0.55f) else null
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.background(SurfaceSoft, RoundedCornerShape(12.dp))
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Accent.copy(alpha = .18f), ir.mahvpn.app.ui.theme.Accent2.copy(alpha = .14f))
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(Accent.copy(alpha = .35f), ir.mahvpn.app.ui.theme.Accent2.copy(alpha = .22f))
+                        ),
+                        RoundedCornerShape(12.dp)
+                    )
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(
@@ -1281,8 +1322,8 @@ private fun PingBadge(ping: Long?) {
         ping == null -> "…" to Faint
         ping < 0 -> "—" to Faint
         ping < 150 -> "$ping ms" to Teal
-        ping < 300 -> "$ping ms" to Color(0xFFD8B56B)
-        else -> "$ping ms" to Color(0xFFD88A8A)
+        ping < 300 -> "$ping ms" to if (LocalMahColors.current.isDark) Color(0xFFE0C18E) else Color(0xFF815720)
+        else -> "$ping ms" to if (LocalMahColors.current.isDark) Color(0xFFE5A9A5) else Color(0xFF9B403C)
     }
     val bars = when {
         ping == null || ping < 0 -> 0
@@ -1409,10 +1450,10 @@ private fun SettingsTab(
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("تنظیمات", color = Mist, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        Text("تنظیمات", color = Mist, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 
         // —— ظاهر و تم ——
-        GlassCard(Modifier.fillMaxWidth()) {
+        SettingsCard {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1429,12 +1470,29 @@ private fun SettingsTab(
                         "LIGHT" to "روشن"
                     ).forEach { (key, label) ->
                         val selected = themeMode == key
+                        val chipBg by animateColorAsState(
+                            if (selected) Accent.copy(alpha = 0.20f) else SurfaceSoft,
+                            tween(280), label = "themeChipBg"
+                        )
+                        val chipBorder by animateColorAsState(
+                            if (selected) Accent.copy(alpha = 0.6f) else Line,
+                            tween(280), label = "themeChipBorder"
+                        )
+                        val chipScale by animateFloatAsState(
+                            if (selected) 1.03f else 1f,
+                            spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "themeChipScale"
+                        )
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Accent.copy(alpha = 0.22f) else SurfaceSoft)
-                                .border(1.dp, if (selected) Accent.copy(alpha = 0.55f) else Line, RoundedCornerShape(12.dp))
+                                .scale(chipScale)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(
+                                    if (selected) Brush.horizontalGradient(
+                                        listOf(Accent.copy(alpha = .22f), ir.mahvpn.app.ui.theme.Accent2.copy(alpha = .18f))
+                                    ) else Brush.horizontalGradient(listOf(chipBg, chipBg))
+                                )
+                                .border(1.dp, chipBorder, RoundedCornerShape(13.dp))
                                 .clickable { onThemeModeChange(key) }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
@@ -1447,7 +1505,7 @@ private fun SettingsTab(
         }
 
 
-        GlassCard(Modifier.fillMaxWidth()) {
+        SettingsCard {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1474,7 +1532,7 @@ private fun SettingsTab(
             }
         }
 
-        GlassCard(Modifier.fillMaxWidth()) {
+        SettingsCard {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1515,7 +1573,7 @@ private fun SettingsTab(
             }
         }
 
-        GlassCard(Modifier.fillMaxWidth()) {
+        SettingsCard {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1577,7 +1635,7 @@ private fun SettingsTab(
             }
         }
 
-        GlassCard(Modifier.fillMaxWidth()) {
+        SettingsCard {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1604,7 +1662,7 @@ private fun SettingsTab(
             }
         }
 
-        GlassCard(Modifier.fillMaxWidth()) {
+        SettingsCard {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1627,7 +1685,7 @@ private fun SettingsTab(
                 }
                 ActionRow("کپی گزارش عیب‌یابی") {
                     val report = buildString {
-                        appendLine("MahVPN 1.3.0")
+                        appendLine("MahVPN 2.2.0")
                         appendLine(
                             "geoip=${ir.mahvpn.app.data.GeoAssets.geoIpOk} " +
                                 "geosite=${ir.mahvpn.app.data.GeoAssets.geoSiteOk}"
@@ -1641,7 +1699,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "نسخه ۱.۳.۰ — طراحی پریمیوم", color = Faint, fontSize = 11.5.sp,
+            "نسخه ۲.۲.۰", color = Faint, fontSize = 11.5.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(4.dp))
@@ -1649,12 +1707,32 @@ private fun SettingsTab(
 }
 
 @Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    ir.mahvpn.app.ui.components.EnterAnimated {
+        GlassCard(Modifier.fillMaxWidth()) { content() }
+    }
+}
+
+@Composable
 private fun ActionRow(text: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        if (pressed) .97f else 1f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "actionPress"
+    )
     Box(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
-            .background(SurfaceSoft)
-            .clickable { onClick() }
+            .scale(press)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(SurfaceSoft, ir.mahvpn.app.ui.theme.SurfaceElev.copy(alpha = .6f))
+                )
+            )
+            .border(1.dp, Line.copy(alpha = .6f), RoundedCornerShape(12.dp))
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1663,32 +1741,7 @@ private fun ActionRow(text: String, onClick: () -> Unit) {
 }
 
 // ------------------------------------------------------------ shared bits
-
-@Composable
-private fun GlassCard(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    interactionSource: MutableInteractionSource? = null,
-    borderColor: Color = Line,
-    content: @Composable () -> Unit
-) {
-    var m = modifier
-        .shadow(
-            18.dp, RoundedCornerShape(22.dp),
-            ambientColor = Color.Black.copy(alpha = 0.40f),
-            spotColor = Color.Black.copy(alpha = 0.50f)
-        )
-        .background(SurfaceCard, RoundedCornerShape(22.dp))
-        .border(1.dp, borderColor, RoundedCornerShape(22.dp))
-    if (onClick != null) {
-        m = if (interactionSource != null) {
-            m.clickable(interactionSource = interactionSource, indication = null) { onClick() }
-        } else {
-            m.clickable { onClick() }
-        }
-    }
-    Box(m) { content() }
-}
+// (GlassCard lives in ui/components/GlassCard.kt — imported above.)
 
 
 // ---------------------------------------------------------------- helpers

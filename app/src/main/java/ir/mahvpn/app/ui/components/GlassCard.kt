@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import ir.mahvpn.app.ui.theme.LocalMahColors
 
 /**
- * Matte card with fine gold-tinted border (architectural frame feel).
+ * "Moonlight" glass card: a softly lit surface with a gradient hairline
+ * border. When [borderColor] is given (e.g. selection), the border becomes
+ * an accent→violet gradient instead of a flat line.
  */
 @Composable
 fun GlassCard(
@@ -26,17 +29,27 @@ fun GlassCard(
 ) {
     val c = LocalMahColors.current
     val shape = RoundedCornerShape(20.dp)
-    val stroke = borderColor ?: c.lineGold
+
+    val surfaceBrush = Brush.verticalGradient(
+        listOf(
+            androidx.compose.ui.graphics.lerp(c.surface, c.surfaceElev, 0.22f),
+            c.surface
+        )
+    )
+    val borderBrush = if (borderColor != null) {
+        Brush.linearGradient(
+            listOf(borderColor.copy(alpha = 0.85f), c.accent2.copy(alpha = 0.55f), borderColor.copy(alpha = 0.35f))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(c.line.copy(alpha = 0.95f), c.line.copy(alpha = 0.35f))
+        )
+    }
 
     var m = modifier
-        .shadow(
-            elevation = if (c.isDark) 14.dp else 10.dp,
-            shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.08f),
-            spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.10f)
-        )
-        .background(c.surface, shape)
-        .border(1.dp, stroke, shape)
+        .clip(shape)
+        .background(surfaceBrush, shape)
+        .border(1.dp, borderBrush, shape)
 
     if (onClick != null) {
         m = if (interactionSource != null) {

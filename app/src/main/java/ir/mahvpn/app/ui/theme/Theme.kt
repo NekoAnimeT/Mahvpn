@@ -14,49 +14,46 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import ir.mahvpn.app.R
 
-/**
- * MahVPN Design System — Iranian heritage palette
- * Light: limestone of Persepolis + turquoise
- * Dark: desert night + lapis / soft turquoise
- * No neon. No pure black.
- */
+/** MahVPN "Moonlight" design tokens — deep midnight surfaces, mint→violet aurora accents. */
 
-val Danger  = Color(0xFFC45B55)
-val Warning = Color(0xFFD97706)
-val Success = Color(0xFF0F766E)
+val Danger  = Color(0xFFD96C6C)
+val Warning = Color(0xFFE3B341)
+val Success = Color(0xFF57C7A3)
 
 object LightTokens {
-    val Background  = Color(0xFFF7F4EF) // cream / marble
+    val Background  = Color(0xFFF4F6FB)
     val Surface     = Color(0xFFFFFFFF)
-    val SurfaceSoft = Color(0xFFEFECE6) // soft adobe
-    val SurfaceElev = Color(0xFFE8E4DC)
-    val Primary     = Color(0xFF0F766E) // authentic turquoise green
-    val PrimaryDeep = Color(0xFF0D5F58)
-    val PrimarySoft = Color(0xFFD0E8E4)
-    val Secondary   = Color(0xFFB45309) // terracotta / henna gold
+    val SurfaceSoft = Color(0xFFEAEEF6)
+    val SurfaceElev = Color(0xFFDFE5F0)
+    val Primary     = Color(0xFF0E9384)
+    val PrimaryDeep = Color(0xFF0B7568)
+    val PrimarySoft = Color(0xFFD9F2EE)
+    val Accent2     = Color(0xFF6C5CE7)
+    val Secondary   = Color(0xFFB45309)
     val OnPrimary   = Color(0xFFFFFFFF)
-    val OnBg        = Color(0xFF1C1917) // warm charcoal
-    val Faint       = Color(0xFF78716C)
-    val Muted       = Color(0xFFA8A29E)
-    val Line        = Color(0xFFE7E5E0)
-    val LineGold    = Color(0xFFD97706).copy(alpha = 0.22f)
+    val OnBg        = Color(0xFF1B2437)
+    val Faint       = Color(0xFF4A5670)
+    val Muted       = Color(0xFF7C87A0)
+    val Line        = Color(0xFFD8DEEA)
+    val LineGold    = Color(0xFFB45309).copy(alpha = 0.22f)
 }
 
 object DarkTokens {
-    val Background  = Color(0xFF12151C) // deep navy / lapis night
-    val Surface     = Color(0xFF1B202B) // matte dark stone
-    val SurfaceSoft = Color(0xFF242A36)
-    val SurfaceElev = Color(0xFF2C3340)
-    val Primary     = Color(0xFF2DD4BF) // soft readable turquoise at night
-    val PrimaryDeep = Color(0xFF14B8A6)
-    val PrimarySoft = Color(0xFF1A3A38)
-    val Secondary   = Color(0xFFD97706) // warm Achaemenid gold
-    val OnPrimary   = Color(0xFF042F2E)
-    val OnBg        = Color(0xFFF5F5F4) // bone white
-    val Faint       = Color(0xFFA1A1AA)
-    val Muted       = Color(0xFF71717A)
-    val Line        = Color(0xFF2E3440)
-    val LineGold    = Color(0xFFD97706).copy(alpha = 0.28f)
+    val Background  = Color(0xFF0B0E17)
+    val Surface     = Color(0xFF141927)
+    val SurfaceSoft = Color(0xFF1C2336)
+    val SurfaceElev = Color(0xFF252E45)
+    val Primary     = Color(0xFF6EE7D8)
+    val PrimaryDeep = Color(0xFF4FBFAE)
+    val PrimarySoft = Color(0xFF16393B)
+    val Accent2     = Color(0xFF8B7CF6)
+    val Secondary   = Color(0xFFE3B341)
+    val OnPrimary   = Color(0xFF06231E)
+    val OnBg        = Color(0xFFEDF1FA)
+    val Faint       = Color(0xFFA9B4CC)
+    val Muted       = Color(0xFF77839E)
+    val Line        = Color(0xFF2A3350)
+    val LineGold    = Color(0xFFE3B341).copy(alpha = 0.26f)
 }
 
 data class MahColors(
@@ -67,6 +64,7 @@ data class MahColors(
     val primary: Color,
     val primaryDeep: Color,
     val primarySoft: Color,
+    val accent2: Color,
     val secondary: Color,
     val onPrimary: Color,
     val onBg: Color,
@@ -86,6 +84,7 @@ val LocalMahColors = staticCompositionLocalOf {
         primary = DarkTokens.Primary,
         primaryDeep = DarkTokens.PrimaryDeep,
         primarySoft = DarkTokens.PrimarySoft,
+        accent2 = DarkTokens.Accent2,
         secondary = DarkTokens.Secondary,
         onPrimary = DarkTokens.OnPrimary,
         onBg = DarkTokens.OnBg,
@@ -114,6 +113,7 @@ var LineStrong: Color = DarkTokens.Line
 var Teal: Color = Accent
 var TealDeep: Color = AccentDeep
 var Mint: Color = Accent
+var Accent2: Color = DarkTokens.Accent2
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
@@ -122,7 +122,10 @@ private val DarkScheme = darkColorScheme(
     onPrimary = DarkTokens.OnPrimary,
     primaryContainer = DarkTokens.PrimarySoft,
     onPrimaryContainer = DarkTokens.OnBg,
-    secondary = DarkTokens.Secondary,
+    secondary = DarkTokens.Accent2,
+    onSecondary = Color(0xFF171233),
+    secondaryContainer = Color(0xFF2A2647),
+    onSecondaryContainer = Color(0xFFD9D0FF),
     background = DarkTokens.Background,
     onBackground = DarkTokens.OnBg,
     surface = DarkTokens.Surface,
@@ -139,7 +142,10 @@ private val LightScheme = lightColorScheme(
     onPrimary = LightTokens.OnPrimary,
     primaryContainer = LightTokens.PrimarySoft,
     onPrimaryContainer = LightTokens.OnBg,
-    secondary = LightTokens.Secondary,
+    secondary = LightTokens.Accent2,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE9E4FF),
+    onSecondaryContainer = Color(0xFF3F3380),
     background = LightTokens.Background,
     onBackground = LightTokens.OnBg,
     surface = LightTokens.Surface,
@@ -198,6 +204,7 @@ fun MahVpnTheme(
             primary = DarkTokens.Primary,
             primaryDeep = DarkTokens.PrimaryDeep,
             primarySoft = DarkTokens.PrimarySoft,
+            accent2 = DarkTokens.Accent2,
             secondary = DarkTokens.Secondary,
             onPrimary = DarkTokens.OnPrimary,
             onBg = DarkTokens.OnBg,
@@ -216,6 +223,7 @@ fun MahVpnTheme(
             primary = LightTokens.Primary,
             primaryDeep = LightTokens.PrimaryDeep,
             primarySoft = LightTokens.PrimarySoft,
+            accent2 = LightTokens.Accent2,
             secondary = LightTokens.Secondary,
             onPrimary = LightTokens.OnPrimary,
             onBg = LightTokens.OnBg,
@@ -243,6 +251,7 @@ fun MahVpnTheme(
     Teal = tokens.primary
     TealDeep = tokens.primaryDeep
     Mint = tokens.primary
+    Accent2 = tokens.accent2
 
     CompositionLocalProvider(LocalMahColors provides tokens) {
         MaterialTheme(

@@ -1,31 +1,7 @@
 # MahVPN Design System
 
-## Philosophy
-Ultra-modern, calm, luxurious. The interface should feel expensive and trustworthy
-without ever shouting. No neon, no cyberpunk, no electronic glow effects.
+MahVPN uses a quiet, modern visual language: warm neutrals, a restrained sage accent, clear typography and soft outlines. Both system-selected light and dark themes are supported. No neon, electronic glows, or decorative particles.
 
-## Color Tokens
+`ui/theme/Theme.kt` is the source of truth for color tokens. Primary action surfaces and readable text use theme-aware colors. Motion provides feedback on a press, status change, and ongoing connection; it is never required to understand the interface. The home screen scrolls on smaller displays and cards retain clear labels in both themes.
 
-Iranian dual theme (v2): light limestone/marble and dark lapis night.
-These mirror `ui/theme/Theme.kt`, the source of truth.
-
-| Token        | Dark      | Light     | Usage                          |
-|--------------|-----------|-----------|--------------------------------|
-| Background   | #12151C   | #F7F4EF   | App background (lapis/limestone) |
-| Surface      | #1B202B   | #FFFFFF   | Elevated cards                 |
-| Primary      | #2DD4BF   | #0F766E   | Primary actions, connected (turquoise) |
-| Secondary    | #D97706   | #B45309   | Accents (gold/terracotta)     |
-
-## Motion
-- Prefer spring animations for interactive feedback
-- Long, slow, almost meditative rings for the connection dial
-- Particle effects only on meaningful state changes (connect)
-- Never bounce aggressively or use exaggerated easing
-
-## Typography
-Vazirmatn (bundled). Clean geometric Persian typeface.
-Keep hierarchy strict: titles medium weight, body regular, labels small.
-
-## Do / Don't
-- Do: soft depth, precise spacing, quiet elegance
-- Don't: neon, glow, emojis, cartoon icons, busy backgrounds
+The dashboard shows only available service data. Traffic totals cover the current session, and the exit-IP check is performed through the app's local proxy, not as proof that every other app is tunneled. Pausing closes the tunnel and resets session statistics.

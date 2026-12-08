@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.2.0 — "Moonlight" UI redesign
+
+- New midnight/pearl palettes with a mint→violet aurora accent (light + dark)
+- New motion toolkit (Motion.kt): drifting aurora backdrop, staggered entrances, shimmer skeletons, pulsing status dot
+- PowerDial rebuilt: 60-tick instrument ring, counter-rotating gradient comets while connecting, breathing halo + expanding ripples + slow gradient ring when connected, gradient orb button
+- Home: status pill with pulse dot, animated titles/speed values, live traffic chart (smoothed gradient area + upload line), staggered section entrances
+- Bottom nav: spring-sliding gradient pill (RTL-aware) with bouncy icon settle
+- Splash: aurora backdrop, expanding rings, spring logo settle, gradient brand text, breathing dots, soft exit
+- Servers: shimmer skeletons, spinning refresh icon, staggered card entrances, gradient flag tiles
+- Protocols/Settings: gradient selection borders, spring check badge, animated expand/collapse panels, press-scale buttons, animated theme chips
+- No changes to VPN logic, protocols, ping, stats or settings behavior
+
 ## 2.1.1 — Merge of Amir's serverless build onto 2.1.0
 
 - New MIMET mode (Fake SNI): replaces the selected config's TLS SNI and transport Host with a user-entered clean domain (set in the Protocols tab); selecting it shows a warning first

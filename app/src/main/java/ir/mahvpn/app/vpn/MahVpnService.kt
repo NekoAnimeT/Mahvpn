@@ -42,6 +42,8 @@ class MahVpnService : VpnService() {
         }
     }
 
+    private val aetherEngine by lazy { AetherEngine(applicationContext) }
+    private var lastAetherJson: String = ""
     private var tun: ParcelFileDescriptor? = null
     private var statsJob: Job? = null
     private var lastName: String = "MahVPN"
@@ -96,8 +98,9 @@ class MahVpnService : VpnService() {
             ACTION_CONNECT -> {
                 val name = intent.getStringExtra(EXTRA_NAME) ?: "MahVPN"
                 val configJson = intent.getStringExtra(EXTRA_CONFIG).orEmpty()
+                val aetherJson = intent.getStringExtra(EXTRA_AETHER).orEmpty()
                 startForeground(NOTIFICATION_ID, buildNotification("Connecting…"))
-                connect(name, configJson)
+                connect(name, configJson, aetherJson)
             }
             ACTION_PAUSE -> pause()
             ACTION_DISCONNECT -> disconnect()
@@ -115,18 +118,20 @@ class MahVpnService : VpnService() {
             if (was && auto && !_connected.value) {
                 val name = store.savedName.first()
                 val text = store.savedText.first()
-                if (text.isNotBlank()) {
+                val aetherJson = store.aetherActiveJson.first()
+                if (text.isNotBlank() || aetherJson.isNotBlank()) {
                     logEvent("auto-reconnect after restart")
                     startForeground(NOTIFICATION_ID, buildNotification("Reconnecting…"))
-                    connect(name.ifBlank { "MahVPN" }, text)
+                    connect(name.ifBlank { "MahVPN" }, text, aetherJson)
                 }
             }
         }
     }
 
-    private fun connect(name: String, configJson: String) {
+    private fun connect(name: String, configJson: String, aetherJson: String = "") {
         lastName = name
         lastConfig = configJson
+        lastAetherJson = aetherJson
         userStop = false
         val gen = ++sessionGen
         scope.launch {
@@ -161,8 +166,27 @@ class MahVpnService : VpnService() {
                 _phase.value = "برقراری تونل"
                 // Runtime config hardening: strip geo rules whose database
                 // is unavailable; optionally add anti-DPI fragmentation.
+                // Aether mode: bring the Aether core up first; Xray then
+                // dials its loopback SOCKS proxy as the main outbound.
+                val effectiveJson = if (aetherJson.isNotBlank()) {
+                    val profile = ir.mahvpn.app.model.AetherConfig.fromJson(
+                        org.json.JSONObject(aetherJson)
+                    )
+                    _phase.value = "در حال اتصال Aether"
+                    withContext(Dispatchers.IO) {
+                        aetherEngine.start(profile, AetherEngine.SOCKS_PORT) { line ->
+                            logEvent("aether: $line")
+                        }
+                    }
+                    store.setAetherActive(aetherJson)
+                    ir.mahvpn.app.config.XrayConfig
+                        .buildAetherConfig(AetherEngine.SOCKS_PORT)
+                } else {
+                    store.setAetherActive("")
+                    configJson
+                }
                 val prepared = ir.mahvpn.app.config.XrayConfig
-                    .finalizeForConnect(configJson, fragment)
+                    .finalizeForConnect(effectiveJson, fragment)
                 withContext(Dispatchers.IO) { engine.start(prepared, pfd.fd) }
                 _connected.value = true
                 _connecting.value = false
@@ -216,6 +240,7 @@ class MahVpnService : VpnService() {
                 _phase.value = null
                 _lastError.value = e.message
                 logEvent("connect failed: ${e.message}")
+                scope.launch(Dispatchers.IO) { aetherEngine.stop() }
                 stopSelf()
             }
         }
@@ -245,7 +270,7 @@ class MahVpnService : VpnService() {
     private fun teardown() {
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) { }
         statsJob?.cancel()
-        scope.launch(Dispatchers.IO) { engine.stop() }
+        scope.launch(Dispatchers.IO) { engine.stop(); aetherEngine.stop() }
         runCatching { tun?.close() }
         tun = null
         _connected.value = false
@@ -271,11 +296,11 @@ class MahVpnService : VpnService() {
             val auto = store.autoReconnect.first()
             teardown()
             when {
-                auto && lastConfig.isNotBlank() -> {
+                auto && (lastConfig.isNotBlank() || lastAetherJson.isNotBlank()) -> {
                     delay(3000)
                     recovering = false
                     logEvent("auto-reconnecting")
-                    connect(lastName, lastConfig)
+                    connect(lastName, lastConfig, lastAetherJson)
                 }
                 kill -> {
                     val blockConfig = ir.mahvpn.app.config.XrayConfig.wrap(
@@ -469,6 +494,7 @@ class MahVpnService : VpnService() {
         const val ACTION_DISCONNECT = "ir.mahvpn.app.action.DISCONNECT"
         private const val EXTRA_NAME = "extra_name"
         private const val EXTRA_CONFIG = "extra_config"
+        private const val EXTRA_AETHER = "extra_aether"
         private const val CHANNEL_ID = "mahvpn_status"
         private const val NOTIFICATION_ID = 1
         private const val VPN_ADDRESS = "10.0.0.2"
@@ -518,11 +544,17 @@ class MahVpnService : VpnService() {
         private val _diag = MutableStateFlow<String?>(null)
         val diag: StateFlow<String?> = _diag
 
-        fun connectIntent(context: Context, name: String, configJson: String): Intent =
+        fun connectIntent(
+            context: Context,
+            name: String,
+            configJson: String,
+            aetherJson: String = ""
+        ): Intent =
             Intent(context, MahVpnService::class.java).apply {
                 action = ACTION_CONNECT
                 putExtra(EXTRA_NAME, name)
                 putExtra(EXTRA_CONFIG, configJson)
+                putExtra(EXTRA_AETHER, aetherJson)
             }
 
         fun pauseIntent(context: Context): Intent =

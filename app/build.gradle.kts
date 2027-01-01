@@ -12,8 +12,8 @@ android {
         applicationId = "ir.mahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 24
-        versionName = "2.2.0"
+        versionCode = 25
+        versionName = "2.3.0"
     }
 
     // Prefer CI secrets; fall back to local mahvpn-release.jks if present.
@@ -71,6 +71,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+
+    // The Aether/Psiphon cores ship as .so files and run as programs;
+    // they must be extracted to disk with execute permission.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 }
 

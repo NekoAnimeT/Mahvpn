@@ -1,63 +1,30 @@
 package ir.mahvpn.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.mahvpn.app.model.ProtocolMode
-import ir.mahvpn.app.ui.components.EnterAnimated
-import ir.mahvpn.app.ui.components.GlassCard
 import ir.mahvpn.app.ui.theme.LocalMahColors
+import ir.mahvpn.app.ui.theme.Success
 
+/**
+ * Connection methods, Kaman-style compact rows. Fits one screen,
+ * no scrolling; the selected method's detail sits under the list.
+ */
 @Composable
 fun ProtocolsScreen(
     selected: ProtocolMode,
@@ -72,277 +39,137 @@ fun ProtocolsScreen(
 ) {
     val c = MaterialTheme.colorScheme
     Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier.fillMaxSize().background(c.background)
+            .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        EnterAnimated(0) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "روش اتصال",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = c.onBackground
-                )
-                Text(
-                    "هر روش برای شرایط شبکهٔ متفاوت طراحی شده است؛ همه روی هستهٔ Xray اجرا می‌شوند.",
-                    fontSize = 12.5.sp,
-                    color = c.onSurfaceVariant
-                )
-            }
-        }
-
-        EnterAnimated(1) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProtocolCard(
-                    mode = ProtocolMode.GENERAL,
-                    icon = Icons.Rounded.Public,
-                    selected = selected == ProtocolMode.GENERAL,
-                    badge = "فعال",
-                    onClick = { onSelect(ProtocolMode.GENERAL) }
-                )
-                ProtocolCard(
-                    mode = ProtocolMode.MASQUE,
-                    icon = Icons.Rounded.Layers,
-                    selected = selected == ProtocolMode.MASQUE,
-                    badge = "WARP",
-                    onClick = { onSelect(ProtocolMode.MASQUE) }
-                )
-                AnimatedVisibility(
-                    visible = selected == ProtocolMode.MASQUE,
-                    enter = fadeIn(tween(320)) + expandVertically(tween(360)),
-                    exit = fadeOut(tween(200)) + shrinkVertically(tween(260))
-                ) {
-                    DetailPanel {
-                        Text(
-                            if (hasWarpRegistration) {
-                                "حساب شخصی ماسک روی این دستگاه ساخته شده و اتصال با همان انجام می‌شود."
-                            } else {
-                                "برای اتصال ماسک، یک حساب شخصی روی همین دستگاه ساخته می‌شود؛ کلید خصوصی هرگز از گوشی خارج نمی‌شود."
-                            },
-                            fontSize = 12.5.sp,
-                            color = c.onSurfaceVariant
-                        )
-                        warpMessage?.let {
-                            Text(it, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.primary)
-                        }
-                        if (!hasWarpRegistration) {
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(c.primary.copy(alpha = .25f), LocalMahColors.current.accent2.copy(alpha = .20f))
-                                        )
-                                    )
-                                    .border(
-                                        1.dp,
-                                        Brush.linearGradient(listOf(c.primary.copy(alpha = .5f), LocalMahColors.current.accent2.copy(alpha = .35f))),
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable(enabled = !warpRegistering) { onCreateWarpRegistration() }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                            ) {
-                                Text(
-                                    if (warpRegistering) "در حال ساخت…" else "ساخت حساب شخصی ماسک",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = c.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        EnterAnimated(2) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProtocolCard(
-                    mode = ProtocolMode.MIMET,
-                    icon = Icons.Rounded.TravelExplore,
-                    selected = selected == ProtocolMode.MIMET,
-                    badge = "Fake SNI",
-                    onClick = { onSelect(ProtocolMode.MIMET) }
-                )
-                AnimatedVisibility(
-                    visible = selected == ProtocolMode.MIMET,
-                    enter = fadeIn(tween(320)) + expandVertically(tween(360)),
-                    exit = fadeOut(tween(200)) + shrinkVertically(tween(260))
-                ) {
-                    DetailPanel {
-                        Text(
-                            "دامنهٔ تمیز (SNI و Host روی همین دامنه تنظیم می‌شود):",
-                            fontSize = 12.5.sp,
-                            color = c.onSurfaceVariant
-                        )
-                        androidx.compose.material3.OutlinedTextField(
-                            value = mimetDomain,
-                            onValueChange = onMimetDomainChange,
-                            placeholder = {
-                                Text("example.com", fontSize = 12.5.sp, color = c.onSurfaceVariant)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "اگر خالی بماند، کانفیگ بدون تغییر وصل می‌شود.",
-                            fontSize = 11.5.sp,
-                            color = c.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        EnterAnimated(3) {
-            ProtocolCard(
-                mode = ProtocolMode.LANTERN,
-                icon = Icons.Rounded.Hub,
-                selected = selected == ProtocolMode.LANTERN,
-                badge = "فعال",
-                onClick = { onSelect(ProtocolMode.LANTERN) }
-            )
-        }
-        EnterAnimated(4) {
-            ProtocolCard(
-                mode = ProtocolMode.SERVERLESS,
-                icon = Icons.Rounded.Language,
-                selected = selected == ProtocolMode.SERVERLESS,
-                badge = "بدون سرور",
-                onClick = { onSelect(ProtocolMode.SERVERLESS) }
-            )
-        }
-        EnterAnimated(5) {
-            ProtocolCard(
-                mode = ProtocolMode.MITM,
-                icon = Icons.Rounded.Shield,
-                selected = selected == ProtocolMode.MITM,
-                badge = "مرورگر",
-                onClick = { onSelect(ProtocolMode.MITM) }
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
+        Text("روش اتصال", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.onBackground)
         Text(
-            "سرورلس و MITM کانفیگ‌های کامل و آماده‌اند؛ از آن‌ها تست پینگ گرفته نمی‌شود، چون نتیجهٔ تست ربطی به کارکردنشان ندارد.",
-            fontSize = 11.5.sp,
-            color = c.onSurfaceVariant
+            "هر روش برای شرایط شبکهٔ متفاوت است",
+            fontSize = 12.sp, color = c.onSurfaceVariant
         )
+        Spacer(Modifier.height(12.dp))
+
+        val rows = listOf(
+            Triple(ProtocolMode.AETHER, Icons.Rounded.Hub, "Aether"),
+            Triple(ProtocolMode.GENERAL, Icons.Rounded.Public, "Xray"),
+            Triple(ProtocolMode.MASQUE, Icons.Rounded.Layers, "WARP"),
+            Triple(ProtocolMode.MIMET, Icons.Rounded.TravelExplore, "Fake SNI"),
+            Triple(ProtocolMode.LANTERN, Icons.Rounded.LightMode, "Lantern"),
+            Triple(ProtocolMode.SERVERLESS, Icons.Rounded.Language, "بدون سرور"),
+            Triple(ProtocolMode.MITM, Icons.Rounded.Shield, "مرورگر")
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { (mode, icon, badge) ->
+                ProtocolRow(
+                    mode = mode, icon = icon, badge = badge,
+                    selected = selected == mode,
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        // Detail area with fixed height so layout never scrolls
+        Box(Modifier.fillMaxWidth().height(64.dp)) {
+            when (selected) {
+                ProtocolMode.MASQUE -> Column {
+                    Text(
+                        if (hasWarpRegistration)
+                            "حساب شخصی ماسک روی این دستگاه ساخته شده است."
+                        else
+                            "برای ماسک، حساب شخصی روی همین دستگاه ساخته می‌شود؛ کلید از گوشی خارج نمی‌شود.",
+                        fontSize = 12.sp, color = c.onSurfaceVariant
+                    )
+                    warpMessage?.let {
+                        Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Success)
+                    }
+                    if (!hasWarpRegistration) {
+                        TextButton(
+                            onClick = onCreateWarpRegistration,
+                            enabled = !warpRegistering,
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(if (warpRegistering) "در حال ساخت…" else "ساخت حساب شخصی ماسک", fontSize = 12.5.sp)
+                        }
+                    }
+                }
+                ProtocolMode.MIMET -> OutlinedTextField(
+                    value = mimetDomain,
+                    onValueChange = onMimetDomainChange,
+                    label = { Text("دامنهٔ تمیز برای SNI و Host", fontSize = 12.sp) },
+                    placeholder = { Text("example.com", fontSize = 12.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ProtocolMode.AETHER -> Text(
+                    "کانفیگ را در بخش سرورها خودتان بسازید یا لینک aether:// وارد کنید.",
+                    fontSize = 12.sp, color = c.onSurfaceVariant
+                )
+                else -> Text(
+                    "سرورلس و MITM تست پینگ ندارند؛ نتیجهٔ تست ربطی به کارکردنشان ندارد.",
+                    fontSize = 12.sp, color = c.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun DetailPanel(content: @Composable () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) { content() }
-    }
-}
-
-@Composable
-private fun ProtocolCard(
+private fun ProtocolRow(
     mode: ProtocolMode,
     icon: ImageVector,
-    selected: Boolean,
     badge: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val c = MaterialTheme.colorScheme
     val m = LocalMahColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val press by animateFloatAsState(
-        if (pressed) .975f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "protoPress"
-    )
-    val iconTint by animateColorAsState(
-        if (selected) c.primary else c.onSurfaceVariant, tween(300), label = "protoIcon"
-    )
-    val checkScale by animateFloatAsState(
-        if (selected) 1f else 0f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "protoCheck"
-    )
-
-    GlassCard(
-        modifier = Modifier.fillMaxWidth().scale(press),
-        onClick = if (enabled) onClick else null,
-        interactionSource = interaction,
-        borderColor = if (selected) c.primary else null
+    Surface(
+        shape = RoundedCornerShape(16.dp), color = c.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) c.primary else m.line
+        ),
+        modifier = modifier.fillMaxWidth().clickable { onClick() }
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            Modifier.fillMaxSize().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (selected) Brush.linearGradient(listOf(c.primary.copy(alpha = .28f), m.accent2.copy(alpha = .22f)))
-                        else Brush.linearGradient(listOf(c.surfaceVariant, c.surfaceVariant))
-                    )
-                    .border(
-                        1.dp,
-                        if (selected) Brush.linearGradient(listOf(c.primary.copy(alpha = .5f), m.accent2.copy(alpha = .35f)))
-                        else Brush.linearGradient(listOf(c.outline.copy(alpha = .5f), c.outline.copy(alpha = .2f))),
-                        RoundedCornerShape(14.dp)
-                    ),
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) c.primary else m.surfaceSoft),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
+                Icon(
+                    icon, null,
+                    tint = if (selected) c.onPrimary else c.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
             }
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        mode.titleFa,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = c.onSurface
-                    )
-                    Spacer(Modifier.size(8.dp))
+                    Text(mode.titleFa, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = c.onSurface)
+                    Spacer(Modifier.width(8.dp))
                     Box(
-                        Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(c.secondaryContainer)
+                        Modifier.clip(RoundedCornerShape(7.dp))
+                            .background(m.surfaceSoft)
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Text(badge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = c.onSecondaryContainer)
+                        Text(badge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = c.onSurfaceVariant)
                     }
                 }
                 Text(
-                    mode.subtitleFa,
-                    fontSize = 12.sp,
-                    color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
+                    mode.subtitleFa, fontSize = 11.5.sp, color = c.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-                if (checkScale > 0.01f) {
-                    Box(
-                        Modifier.size(26.dp).scale(checkScale).clip(RoundedCornerShape(9.dp))
-                            .background(Brush.linearGradient(listOf(c.primary, m.accent2))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(16.dp))
-                    }
-                } else {
-                    Icon(
-                        Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = c.onSurfaceVariant.copy(alpha = 0.30f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            if (selected) {
+                Icon(Icons.Rounded.CheckCircle, null, tint = Success, modifier = Modifier.size(22.dp))
             }
         }
     }

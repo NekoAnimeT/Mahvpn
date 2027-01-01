@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         HomeScreen(
                             configStore = configStore,
-                            onConnect = { name, json -> requestConnect(name, json) },
+                            onConnect = { name, json, aether -> requestConnect(name, json, aether) },
                             onPause = { startService(MahVpnService.pauseIntent(this@MainActivity)) },
                             onDisconnect = { startService(MahVpnService.disconnectIntent(this@MainActivity)) }
                         )
@@ -194,18 +194,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestConnect(name: String, configJson: String) {
+    private fun requestConnect(name: String, configJson: String, aetherJson: String = "") {
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) {
-            pendingConnect = { startTunnel(name, configJson) }
+            pendingConnect = { startTunnel(name, configJson, aetherJson) }
             vpnPermissionLauncher.launch(prepareIntent)
         } else {
-            startTunnel(name, configJson)
+            startTunnel(name, configJson, aetherJson)
         }
     }
 
-    private fun startTunnel(name: String, configJson: String) {
-        startForegroundService(MahVpnService.connectIntent(this, name, configJson))
+    private fun startTunnel(name: String, configJson: String, aetherJson: String = "") {
+        startForegroundService(MahVpnService.connectIntent(this, name, configJson, aetherJson))
     }
 }
 
@@ -214,7 +214,7 @@ private enum class Tab { Home, Servers, Routing, Settings }
 @Composable
 private fun HomeScreen(
     configStore: ConfigStore,
-    onConnect: (String, String) -> Unit,
+    onConnect: (String, String, String) -> Unit,
     onPause: () -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -238,7 +238,7 @@ private fun HomeScreen(
     val savedName by configStore.savedName.collectAsState(initial = "")
     val savedJson by configStore.savedText.collectAsState(initial = "")
     val servers by configStore.servers.collectAsState(initial = emptyList())
-    val subUrl by configStore.subUrl.collectAsState(initial = ConfigStore.DEFAULT_SUB_URL)
+    val subUrl by configStore.subUrl.collectAsState(initial = "")
     val lastUpdate by configStore.lastUpdate.collectAsState(initial = "")
     val themeModeStr by configStore.themeMode.collectAsState(initial = "SYSTEM")
     val protocolModeStr by configStore.protocolMode.collectAsState(initial = "GENERAL")
@@ -247,6 +247,10 @@ private fun HomeScreen(
     val lanternServers by configStore.lanternServers.collectAsState(initial = emptyList())
     val serverlessServers by configStore.serverlessServers.collectAsState(initial = emptyList())
     val mitmServers by configStore.mitmServers.collectAsState(initial = emptyList())
+    val aetherConfigs by configStore.aetherConfigs.collectAsState(initial = emptyList())
+    val aetherSelectedId by configStore.aetherSelectedId.collectAsState(initial = "")
+    val selectedAether = aetherConfigs.firstOrNull { it.id == aetherSelectedId }
+        ?: aetherConfigs.firstOrNull()
 
     var tab by remember { mutableStateOf(Tab.Home) }
     var fetching by remember { mutableStateOf(false) }
@@ -288,6 +292,7 @@ private fun HomeScreen(
         ProtocolMode.SERVERLESS -> listOf(localServerless) + serverlessServers
         ProtocolMode.MITM -> mitmServers
         ProtocolMode.MASQUE -> emptyList()
+        ProtocolMode.AETHER -> emptyList()
         ProtocolMode.MIMET -> servers
         ProtocolMode.GENERAL -> servers
     }
@@ -298,13 +303,13 @@ private fun HomeScreen(
         fetchError = null
         scope.launch {
             // The subscription sources are built in; they are not shown in the UI.
+            // No built-in subscription: GENERAL/MIMET use configs the
+            // user added, AETHER/MASQUE need no feed at all.
             val url = when (mode) {
                 ProtocolMode.LANTERN -> ConfigStore.LANTERN_SUB_URL
                 ProtocolMode.SERVERLESS -> ConfigStore.SERVERLESS_SUB_URL
                 ProtocolMode.MITM -> ConfigStore.MITM_SUB_URL
-                ProtocolMode.MASQUE -> ""
-                ProtocolMode.MIMET, ProtocolMode.GENERAL ->
-                    subUrl.trim().ifBlank { ConfigStore.DEFAULT_SUB_URL }
+                else -> ""
             }
             if (url.isBlank()) {
                 fetching = false
@@ -340,10 +345,10 @@ private fun HomeScreen(
             ir.mahvpn.app.data.GeoAssets.ensure(appContext)
         }
         configStore.ensureDefaultsV21()
-        if (displayServers.isEmpty() && mode != ProtocolMode.MASQUE) refresh()
+        if (displayServers.isEmpty() && mode.isFullConfigFeed) refresh()
     }
     LaunchedEffect(mode) {
-        if (displayServers.isEmpty() && mode != ProtocolMode.MASQUE && !fetching) {
+        if (displayServers.isEmpty() && mode.isFullConfigFeed && !fetching) {
             refresh()
         }
     }
@@ -358,7 +363,7 @@ private fun HomeScreen(
         // their projects state the test result says nothing about
         // whether the config works. All entries stay visible, in feed
         // order, with no ping filtering or sorting.
-        if (mode.isFullConfigFeed) {
+        if (mode.isFullConfigFeed || mode == ProtocolMode.AETHER) {
             pingsDone = true
             return@LaunchedEffect
         }
@@ -406,7 +411,7 @@ private fun HomeScreen(
         }
     }
     LaunchedEffect(pingsDone, displayServers, savedJson, mode) {
-        if (mode == ProtocolMode.MASQUE) return@LaunchedEffect
+        if (mode == ProtocolMode.MASQUE || mode == ProtocolMode.AETHER) return@LaunchedEffect
         if (pingsDone && displayServers.isNotEmpty()) {
             if (mode.isFullConfigFeed) {
                 // No ping verdicts exist for these: keep the selection
@@ -433,7 +438,7 @@ private fun HomeScreen(
     val pendingServers =
         if (pingsDone) emptyList() else displayServers.filter { it.json !in pings }
     val visibleServers = when {
-        mode == ProtocolMode.MASQUE -> emptyList()
+        mode == ProtocolMode.MASQUE || mode == ProtocolMode.AETHER -> emptyList()
         mode.isFullConfigFeed -> displayServers
         else -> aliveServers + pendingServers
     }
@@ -455,6 +460,15 @@ private fun HomeScreen(
             name to rawJson
         }
     fun connectSelected() {
+        if (mode == ProtocolMode.AETHER) {
+            val cfg = selectedAether
+            if (cfg != null) {
+                onConnect(cfg.name, "", cfg.toJson().toString())
+            } else {
+                tab = Tab.Servers
+            }
+            return
+        }
         val targetIsWarp = mode == ProtocolMode.MASQUE || savedJson == warpServer.json
         if (targetIsWarp && warpRegJson.isBlank() && !preparingWarp) {
             preparingWarp = true
@@ -470,20 +484,20 @@ private fun HomeScreen(
                     // Tell the user their personal MASQUE account now
                     // exists (shown as a notice on Home).
                     warpCreatedNotice = true
-                    onConnect(personal.name, personal.json)
+                    onConnect(personal.name, personal.json, "")
                 } else if (mode == ProtocolMode.MASQUE) {
-                    onConnect(warpServer.name, warpServer.json)
+                    onConnect(warpServer.name, warpServer.json, "")
                 } else {
-                    onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson)
+                    onConnect(savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson, "")
                 }
             }
         } else if (targetIsWarp) {
-            onConnect(warpServer.name, warpServer.json)
+            onConnect(warpServer.name, warpServer.json, "")
         } else {
             val (n, j) = effectiveConfig(
                 savedName.ifBlank { "ماه‌وی‌پی‌ان" }, savedJson
             )
-            onConnect(n, j)
+            onConnect(n, j, "")
         }
     }
 
@@ -509,7 +523,7 @@ private fun HomeScreen(
                     fallbackNotice = "سرور پاسخ نداد؛ تلاش با سرور بعدی…"
                     configStore.save(next.name, next.json)
                     val (n, j) = effectiveConfig(next.name, next.json)
-                    onConnect(n, j)
+                    onConnect(n, j, "")
                 } else if (triedJsons.size > 1) {
                     fallbackNotice = "چند سرور امتحان شد؛ هیچ‌کدام پاسخ ندادند"
                 }
@@ -526,11 +540,6 @@ private fun HomeScreen(
     Box(
         Modifier.fillMaxSize().background(Ink)
     ) {
-        // drifting aurora light behind every tab
-        ir.mahvpn.app.ui.components.AuroraBackdrop(
-            Modifier.fillMaxSize(),
-            intensity = if (connected) 1.1f else .7f
-        )
         if (warpCreatedNotice) {
             AlertDialog(
                 onDismissRequest = { warpCreatedNotice = false },
@@ -611,10 +620,10 @@ private fun HomeScreen(
                                 downSpeed = formatSpeed(stats.downloadSpeedBps),
                                 upSpeed = formatSpeed(stats.uploadSpeedBps),
                                 currentIp = stats.publicIp.orEmpty(),
-                                serverName = if (mode == ProtocolMode.MASQUE) {
-                                    warpServer.name
-                                } else {
-                                    savedName
+                                serverName = when (mode) {
+                                    ProtocolMode.MASQUE -> warpServer.name
+                                    ProtocolMode.AETHER -> selectedAether?.name ?: ""
+                                    else -> savedName
                                 },
                                 exitCountryCode = stats.exitCountryCode.orEmpty(),
                                 exitCity = stats.exitCity.orEmpty(),
@@ -626,6 +635,7 @@ private fun HomeScreen(
                                     ProtocolMode.SERVERLESS -> "Serverless"
                                     ProtocolMode.MITM -> "MITM"
                                     ProtocolMode.GENERAL -> "Xray"
+                                    ProtocolMode.AETHER -> "Aether"
                                 },
                                 pingMs = stats.pingMs.takeIf { it >= 0 }?.toInt(),
                                 speedHistory = speedHistory.toList(),
@@ -643,7 +653,9 @@ private fun HomeScreen(
                                         connected -> onDisconnect()
                                         paused -> connectSelected()
                                         savedJson.isNotBlank() ||
-                                            mode == ProtocolMode.MASQUE ->
+                                            mode == ProtocolMode.MASQUE ||
+                                            (mode == ProtocolMode.AETHER &&
+                                                selectedAether != null) ->
                                             connectSelected()
                                         else -> tab = Tab.Servers
                                     }
@@ -651,7 +663,33 @@ private fun HomeScreen(
                                 onOpenServers = { tab = Tab.Servers }
                             )
                         }
-                        Tab.Servers -> ServersTab(
+                        Tab.Servers -> if (mode == ProtocolMode.AETHER) {
+                            ir.mahvpn.app.ui.screens.AetherTab(
+                                configs = aetherConfigs,
+                                selectedId = selectedAether?.id ?: "",
+                                onSelect = { cfg ->
+                                    scope.launch { configStore.setAetherSelected(cfg.id) }
+                                },
+                                onSave = { cfg ->
+                                    scope.launch {
+                                        val updated = if (aetherConfigs.any { it.id == cfg.id }) {
+                                            aetherConfigs.map { if (it.id == cfg.id) cfg else it }
+                                        } else {
+                                            aetherConfigs + cfg
+                                        }
+                                        configStore.saveAetherConfigs(updated)
+                                        configStore.setAetherSelected(cfg.id)
+                                    }
+                                },
+                                onDelete = { cfg ->
+                                    scope.launch {
+                                        configStore.saveAetherConfigs(
+                                            aetherConfigs.filter { it.id != cfg.id }
+                                        )
+                                    }
+                                }
+                            )
+                        } else ServersTab(
                             servers = visibleServers,
                             pinnedServer = if (mode == ProtocolMode.GENERAL) {
                                 warpServer

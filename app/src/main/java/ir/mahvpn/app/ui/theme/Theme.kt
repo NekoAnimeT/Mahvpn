@@ -14,46 +14,51 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import ir.mahvpn.app.R
 
-/** MahVPN "Moonlight" design tokens — deep midnight surfaces, mint→violet aurora accents. */
+/**
+ * MahVPN design tokens, aligned with the Kaman app: warm off-white
+ * surfaces, near-black primary, white cards with hairline borders,
+ * green/amber/red only for connection state. Dark theme is the same
+ * language in warm charcoal.
+ */
 
-val Danger  = Color(0xFFD96C6C)
-val Warning = Color(0xFFE3B341)
-val Success = Color(0xFF57C7A3)
+val Danger  = Color(0xFFDC2626)
+val Warning = Color(0xFFD97706)
+val Success = Color(0xFF16A34A)
 
 object LightTokens {
-    val Background  = Color(0xFFF4F6FB)
+    val Background  = Color(0xFFF6F6F4)
     val Surface     = Color(0xFFFFFFFF)
-    val SurfaceSoft = Color(0xFFEAEEF6)
-    val SurfaceElev = Color(0xFFDFE5F0)
-    val Primary     = Color(0xFF0E9384)
-    val PrimaryDeep = Color(0xFF0B7568)
-    val PrimarySoft = Color(0xFFD9F2EE)
-    val Accent2     = Color(0xFF6C5CE7)
-    val Secondary   = Color(0xFFB45309)
+    val SurfaceSoft = Color(0xFFF0F0ED)
+    val SurfaceElev = Color(0xFFE9E9E4)
+    val Primary     = Color(0xFF111111)
+    val PrimaryDeep = Color(0xFF000000)
+    val PrimarySoft = Color(0xFFEDEDEA)
+    val Accent2     = Color(0xFF3C3C3A)
+    val Secondary   = Color(0xFF787873)
     val OnPrimary   = Color(0xFFFFFFFF)
-    val OnBg        = Color(0xFF1B2437)
-    val Faint       = Color(0xFF4A5670)
-    val Muted       = Color(0xFF7C87A0)
-    val Line        = Color(0xFFD8DEEA)
-    val LineGold    = Color(0xFFB45309).copy(alpha = 0.22f)
+    val OnBg        = Color(0xFF111111)
+    val Faint       = Color(0xFF3C3C3A)
+    val Muted       = Color(0xFF787873)
+    val Line        = Color(0xFFE1E1DC)
+    val LineGold    = Color(0xFF111111).copy(alpha = 0.14f)
 }
 
 object DarkTokens {
-    val Background  = Color(0xFF0B0E17)
-    val Surface     = Color(0xFF141927)
-    val SurfaceSoft = Color(0xFF1C2336)
-    val SurfaceElev = Color(0xFF252E45)
-    val Primary     = Color(0xFF6EE7D8)
-    val PrimaryDeep = Color(0xFF4FBFAE)
-    val PrimarySoft = Color(0xFF16393B)
-    val Accent2     = Color(0xFF8B7CF6)
-    val Secondary   = Color(0xFFE3B341)
-    val OnPrimary   = Color(0xFF06231E)
-    val OnBg        = Color(0xFFEDF1FA)
-    val Faint       = Color(0xFFA9B4CC)
-    val Muted       = Color(0xFF77839E)
-    val Line        = Color(0xFF2A3350)
-    val LineGold    = Color(0xFFE3B341).copy(alpha = 0.26f)
+    val Background  = Color(0xFF121211)
+    val Surface     = Color(0xFF1C1C1B)
+    val SurfaceSoft = Color(0xFF242423)
+    val SurfaceElev = Color(0xFF2E2E2C)
+    val Primary     = Color(0xFFF6F6F4)
+    val PrimaryDeep = Color(0xFFFFFFFF)
+    val PrimarySoft = Color(0xFF2A2A28)
+    val Accent2     = Color(0xFFC9C9C4)
+    val Secondary   = Color(0xFFA3A39E)
+    val OnPrimary   = Color(0xFF111111)
+    val OnBg        = Color(0xFFF2F2EF)
+    val Faint       = Color(0xFFC9C9C4)
+    val Muted       = Color(0xFF96968F)
+    val Line        = Color(0xFF333331)
+    val LineGold    = Color(0xFFF6F6F4).copy(alpha = 0.16f)
 }
 
 data class MahColors(

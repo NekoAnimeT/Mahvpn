@@ -240,6 +240,30 @@ object XrayConfig {
                 .put("routeOnly", true)
         )
 
+    /**
+     * Aether mode: TUN traffic exits through the Aether core's loopback
+     * SOCKS5 proxy. DNS is resolved inside the tunnel (socks5h style via
+     * Xray's own DNS), Iranian/private destinations keep the usual
+     * direct routing added by [prepare].
+     */
+    fun buildAetherConfig(socksPort: Int): String {
+        val outbound = JSONObject()
+            .put("tag", MAIN_TAG)
+            .put("protocol", "socks")
+            .put(
+                "settings",
+                JSONObject().put(
+                    "servers",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("address", "127.0.0.1")
+                            .put("port", socksPort)
+                    )
+                )
+            )
+        return wrap(outbound).toString()
+    }
+
     private fun socksInbound(): JSONObject = JSONObject()
         .put("tag", "socks-in")
         .put("listen", "127.0.0.1")

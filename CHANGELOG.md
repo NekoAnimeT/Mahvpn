@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.3.0 — Aether, user-built configs, Kaman-style design
+
+- New AETHER mode: build your own Aether config in the app (protocol
+  MASQUE/WireGuard/Gool/MASQUE-in-MASQUE, endpoint or scan mode,
+  transport HTTP/2 or HTTP/3, IP version, Psiphon chain/reverse/only
+  with mode and egress region), edit/delete it, or import an
+  aether:// link. Configs are stored on-device only; nothing is
+  embedded.
+- The Aether core (patterniha/Aether, AGPL-3.0) and the Psiphon
+  tunnel core are built in CI for arm64-v8a, armeabi-v7a and x86_64
+  and bundled in the APK; the core runs as a local SOCKS5 proxy
+  chained into the existing TUN/Xray path. See NOTICE.md.
+- The built-in subscription is gone: GENERAL/MIMET now use only
+  configs the user added. No subscription link is fetched or shown.
+- Design aligned with the Kaman app: warm off-white, near-black
+  primary, white cards with hairline borders, green/amber/red state
+  colors. Home, protocols and the Aether builder each fit on one
+  screen with no vertical scrolling.
+- Connected status still reads «شما محافظت می‌شوید»; fragment stays
+  off unless the user enables it.
+
 ## 2.2.0 — "Moonlight" UI redesign
 
 - New midnight/pearl palettes with a mint→violet aurora accent (light + dark)

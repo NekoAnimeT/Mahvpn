@@ -39,7 +39,7 @@ class ConfigStore(private val context: Context) {
         parseRecents(prefs[keyServers] ?: "[]")
     }
 
-    val subUrl: Flow<String> = context.dataStore.data.map { it[keySubUrl] ?: DEFAULT_SUB_URL }
+    val subUrl: Flow<String> = context.dataStore.data.map { it[keySubUrl] ?: "" }
     val lastUpdate: Flow<String> = context.dataStore.data.map { it[keyLastUpdate] ?: "" }
 
     suspend fun saveServers(list: List<SavedConfig>, updatedAtLabel: String) {
@@ -269,9 +269,45 @@ class ConfigStore(private val context: Context) {
         return arr.toString()
     }
 
+    // ---- user-built Aether configs (v2.3) ----
+
+    private val keyAetherConfigs = stringPreferencesKey("aether_configs_json")
+    private val keyAetherSelected = stringPreferencesKey("aether_selected_id")
+    private val keyAetherActive = stringPreferencesKey("aether_active_json")
+
+    /** Aether profiles the user built or imported; stored on-device only. */
+    val aetherConfigs: Flow<List<AetherConfig>> = context.dataStore.data.map { prefs ->
+        runCatching {
+            val arr = JSONArray(prefs[keyAetherConfigs] ?: "[]")
+            List(arr.length()) { i -> AetherConfig.fromJson(arr.getJSONObject(i)) }
+        }.getOrDefault(emptyList())
+    }
+
+    val aetherSelectedId: Flow<String> =
+        context.dataStore.data.map { it[keyAetherSelected] ?: "" }
+
+    /** The Aether profile of the last session, for auto-reconnect. */
+    val aetherActiveJson: Flow<String> =
+        context.dataStore.data.map { it[keyAetherActive] ?: "" }
+
+    suspend fun saveAetherConfigs(list: List<AetherConfig>) {
+        context.dataStore.edit { prefs ->
+            val arr = JSONArray()
+            list.forEach { arr.put(it.toJson()) }
+            prefs[keyAetherConfigs] = arr.toString()
+        }
+    }
+
+    suspend fun setAetherSelected(id: String) {
+        context.dataStore.edit { it[keyAetherSelected] = id }
+    }
+
+    suspend fun setAetherActive(json: String) {
+        context.dataStore.edit { it[keyAetherActive] = json }
+    }
+
     companion object {
         const val MAX_RECENTS = 6
-        const val DEFAULT_SUB_URL = "https://sub.plenix.cyou"
         const val LANTERN_SUB_URL = "https://lantern.darkpx.workers.dev/config?format=links"
         const val SERVERLESS_SUB_URL =
             "https://raw.githubusercontent.com/patterniha/Serverless-for-Iran/refs/heads/main/Subscription/Serverless-for-Iran.json"

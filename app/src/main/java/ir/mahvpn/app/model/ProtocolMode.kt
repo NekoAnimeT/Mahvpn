@@ -24,7 +24,12 @@ enum class ProtocolMode(
     GENERAL(
         "GENERAL",
         "عمومی",
-        "اشتراک داخلی سرورها با انتخاب خودکار سریع‌ترین"
+        "کانفیگ‌هایی که خودتان اضافه کرده‌اید"
+    ),
+    AETHER(
+        "AETHER",
+        "ایتر",
+        "کانفیگ Aether را خودتان بسازید؛ MASQUE و سایفون"
     ),
     MASQUE(
         "MASQUE",

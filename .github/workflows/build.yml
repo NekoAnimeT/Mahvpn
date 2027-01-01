@@ -2,7 +2,7 @@ name: Build MahVPN APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'aether-*' ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -47,6 +47,29 @@ jobs:
           else
             echo "no keystore secret; release build will be unsigned"
           fi
+
+      - name: Set up Rust (Aether core)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Go (Psiphon tunnel core)
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Cache cargo registry and Aether build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/aether-src/aether/target
+          key: aether-${{ runner.os }}-84b2eb3
+          restore-keys: aether-${{ runner.os }}-
+
+      - name: Build Aether + Psiphon cores (all ABIs)
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: bash scripts/build-aether.sh
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
